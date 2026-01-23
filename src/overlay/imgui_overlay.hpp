@@ -6,7 +6,6 @@
 #include <string>
 #include <chrono>
 #include <map>
-#include <set>
 
 #include "vulkan_include.hpp"
 #include "logical_device.hpp"
@@ -97,6 +96,13 @@ namespace vkBasalt
             return (imageIndex < commandBufferFences.size()) ? commandBufferFences[imageIndex] : VK_NULL_HANDLE;
         }
 
+        // Check if input should be blocked based on ImGui state
+        bool shouldBlockInput() const;
+
+        // True if last overlay frame skipped due to GPU wait timeout (used to avoid reload during saturation)
+        bool lastFrameTimedOut() const { return lastOverlayWaitTimedOut; }
+        void clearFrameTimedOut() { lastOverlayWaitTimedOut = false; }
+
     private:
         void initVulkanBackend(VkFormat swapchainFormat, uint32_t imageCount);
         void saveToPersistentState();
@@ -170,6 +176,7 @@ namespace vkBasalt
         uint32_t currentHeight = 1080;
         char saveConfigName[64] = "";
         std::string pendingConfigPath;
+        bool lastOverlayWaitTimedOut = false;  // Set when WaitForFences times out (GPU saturated)
     };
 
 } // namespace vkBasalt

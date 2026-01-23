@@ -1,4 +1,5 @@
 #include "keyboard_input_x11.hpp"
+#include "input_hook_control.hpp"
 
 #include "logger.hpp"
 
@@ -6,6 +7,7 @@
 #include <X11/keysym.h>
 #include <X11/XKBlib.h>
 #include <X11/extensions/XInput2.h>
+#include <X11/extensions/Xfixes.h>
 
 #include <memory>
 #include <functional>
@@ -28,6 +30,19 @@ namespace vkBasalt
     static bool homePressed = false;
     static bool endPressed = false;
 
+    // Input grab state
+    static bool inputGrabbed = false;
+    static bool cursorHidden = false;
+    static int xfixesEventBase = 0;
+    static int xfixesErrorBase = 0;
+    static bool xfixesAvailable = false;
+
+    // Helper to check if input is grabbed (for use in other functions)
+    static bool isInputGrabbedX11_internal()
+    {
+        return inputGrabbed;
+    }
+
     static void initKeyboardX11()
     {
         if (kbDisplay)
@@ -35,11 +50,32 @@ namespace vkBasalt
 
         const char* disVar = getenv("DISPLAY");
         if (!disVar || !*disVar)
+        {
+            // Check if we're on Wayland
+            const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
+            const char* sessionType = getenv("XDG_SESSION_TYPE");
+            
+            if ((waylandDisplay && *waylandDisplay) || 
+                (sessionType && !strcmp(sessionType, "wayland")))
+            {
+                Logger::warn("vkBasalt overlay detected Wayland session without X11 DISPLAY.");
+                Logger::warn("Keyboard input will not work on pure Wayland.");
+                Logger::warn("Workaround: Run your game with XWayland by ensuring DISPLAY is set.");
+                Logger::warn("Example: ENABLE_VKBASALT=1 gamemoderun %command%");
+            }
+            else
+            {
+                Logger::err("No DISPLAY environment variable found. Cannot initialize keyboard input.");
+            }
             return;
+        }
 
         kbDisplay = XOpenDisplay(disVar);
         if (!kbDisplay)
+        {
+            Logger::err("Failed to open X11 display for keyboard input.");
             return;
+        }
 
         int event, error;
         if (XQueryExtension(kbDisplay, "XInputExtension", &xiOpcode, &event, &error))
@@ -53,6 +89,7 @@ namespace vkBasalt
                 XIEventMask eventMask = {XIAllMasterDevices, sizeof(mask), mask};
                 XISelectEvents(kbDisplay, DefaultRootWindow(kbDisplay), &eventMask, 1);
                 xiInitialized = true;
+                Logger::debug("Keyboard input initialized successfully (X11/XWayland)");
             }
         }
     }
@@ -80,13 +117,28 @@ namespace vkBasalt
             if (!disVar || !std::strcmp(disVar, ""))
             {
                 usesX11 = 0;
-                Logger::debug("no X11 support");
+                
+                // Check if we're on Wayland and provide helpful message
+                const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
+                const char* sessionType = getenv("XDG_SESSION_TYPE");
+                
+                if ((waylandDisplay && *waylandDisplay) || 
+                    (sessionType && !std::strcmp(sessionType, "wayland")))
+                {
+                    Logger::warn("vkBasalt overlay: Running on Wayland without X11 support.");
+                    Logger::warn("Hotkeys and overlay input will not work.");
+                    Logger::warn("Please use XWayland by ensuring DISPLAY environment variable is set.");
+                }
+                else
+                {
+                    Logger::debug("no X11 support");
+                }
             }
             else
             {
                 display = std::unique_ptr<Display, std::function<void(Display*)>>(XOpenDisplay(disVar), [](Display* d) { XCloseDisplay(d); });
                 usesX11 = 1;
-                Logger::debug("X11 support");
+                Logger::debug("X11 keyboard support initialized");
             }
         }
 
@@ -97,7 +149,9 @@ namespace vkBasalt
 
         char keys_return[32];
 
+        beginOverlayPolling();
         XQueryKeymap(display.get(), keys_return);
+        endOverlayPolling();
 
         KeyCode kc2 = XKeysymToKeycode(display.get(), (KeySym) ks);
 
@@ -135,7 +189,9 @@ namespace vkBasalt
             if (!shifted)
             {
                 char keys[32];
+                beginOverlayPolling();
                 XQueryKeymap(kbDisplay, keys);
+                endOverlayPolling();
                 shifted = (keys[XKeysymToKeycode(kbDisplay, XK_Shift_L) >> 3] & (1 << (XKeysymToKeycode(kbDisplay, XK_Shift_L) & 7))) ||
                           (keys[XKeysymToKeycode(kbDisplay, XK_Shift_R) >> 3] & (1 << (XKeysymToKeycode(kbDisplay, XK_Shift_R) & 7)));
             }
@@ -178,6 +234,14 @@ namespace vkBasalt
                 }
                 XFreeEventData(kbDisplay, &ev.xcookie);
             }
+            // Handle pointer events when grab is active (GrabModeSync)
+            else if ((ev.type == ButtonPress || ev.type == ButtonRelease || ev.type == MotionNotify))
+            {
+                // Allow the event to be processed (required for GrabModeSync)
+                // Only if grab is active
+                if (isInputGrabbedX11_internal())
+                    XAllowEvents(kbDisplay, ReplayPointer, CurrentTime);
+            }
         }
 
         state.typedChars = typedCharsAccumulator;
@@ -208,6 +272,139 @@ namespace vkBasalt
     {
         initKeyboardX11();
         return kbDisplay;
+    }
+
+    static void initXFixes()
+    {
+        if (!kbDisplay || xfixesAvailable)
+            return;
+
+        if (XFixesQueryExtension(kbDisplay, &xfixesEventBase, &xfixesErrorBase))
+        {
+            xfixesAvailable = true;
+            Logger::debug("XFixes extension available for cursor hiding");
+        }
+    }
+
+    void grabInputX11()
+    {
+        initKeyboardX11();
+        if (!kbDisplay)
+            return;
+
+        if (inputGrabbed)
+            return;
+
+        // Initialize XFixes for cursor hiding
+        initXFixes();
+
+        // Use root window for more aggressive grab (works better with Wine/Steam)
+        Window grabWin = DefaultRootWindow(kbDisplay);
+        
+        // Try to get the focused window first, but fall back to root
+        Window focusedWin = None;
+        int revert = 0;
+        XGetInputFocus(kbDisplay, &focusedWin, &revert);
+        if (focusedWin != None && focusedWin != PointerRoot)
+        {
+            // Try grabbing on focused window first (more precise)
+            int ptr = XGrabPointer(kbDisplay, focusedWin, False,
+                                   ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask | LeaveWindowMask,
+                                   GrabModeSync, GrabModeAsync, None, None, CurrentTime);
+            if (ptr == GrabSuccess)
+            {
+                grabWin = focusedWin;
+            }
+            else
+            {
+                // Fall back to root window if focused window grab fails
+                Logger::debug("Grab on focused window failed, trying root window");
+                grabWin = DefaultRootWindow(kbDisplay);
+            }
+        }
+
+        // Grab pointer with GrabModeSync to prevent game from processing input
+        // GrabModeSync freezes pointer until we call XAllowEvents
+        int ptr = XGrabPointer(kbDisplay, grabWin, False,
+                               ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask | LeaveWindowMask,
+                               GrabModeSync, GrabModeAsync, None, None, CurrentTime);
+        if (ptr != GrabSuccess)
+        {
+            Logger::warn("XGrabPointer failed (code " + std::to_string(ptr) +
+                         "). Overlay input blocking may not work.");
+            return;
+        }
+
+        // Grab keyboard
+        int kbd = XGrabKeyboard(kbDisplay, grabWin, False, GrabModeAsync, GrabModeAsync, CurrentTime);
+        if (kbd != GrabSuccess)
+        {
+            XUngrabPointer(kbDisplay, CurrentTime);
+            Logger::warn("XGrabKeyboard failed (code " + std::to_string(kbd) +
+                         "). Overlay input blocking may not work.");
+            return;
+        }
+
+        // Hide system cursor using XFixes if available
+        if (xfixesAvailable)
+        {
+            XFixesHideCursor(kbDisplay, grabWin);
+            cursorHidden = true;
+            Logger::debug("System cursor hidden (XFixes)");
+        }
+        else
+        {
+            // Fallback: try to create an invisible cursor
+            char empty_bitmap[] = {0, 0, 0, 0, 0, 0, 0, 0};
+            Pixmap empty_pixmap = XCreateBitmapFromData(kbDisplay, grabWin, empty_bitmap, 8, 8);
+            if (empty_pixmap != None)
+            {
+                XColor black = {0};
+                Cursor invisible_cursor = XCreatePixmapCursor(kbDisplay, empty_pixmap, empty_pixmap, &black, &black, 0, 0);
+                if (invisible_cursor != None)
+                {
+                    XDefineCursor(kbDisplay, grabWin, invisible_cursor);
+                    XFreeCursor(kbDisplay, invisible_cursor);
+                    cursorHidden = true;
+                    Logger::debug("System cursor hidden (invisible cursor)");
+                }
+                XFreePixmap(kbDisplay, empty_pixmap);
+            }
+        }
+
+        inputGrabbed = true;
+        Logger::debug("X11 input grab active (overlay blocking game input)");
+    }
+
+    void ungrabInputX11()
+    {
+        if (!kbDisplay || !inputGrabbed)
+            return;
+
+        // Show cursor again if we hid it
+        if (cursorHidden)
+        {
+            if (xfixesAvailable)
+            {
+                XFixesShowCursor(kbDisplay, DefaultRootWindow(kbDisplay));
+            }
+            else
+            {
+                // Undefine cursor to restore default
+                XUndefineCursor(kbDisplay, DefaultRootWindow(kbDisplay));
+            }
+            cursorHidden = false;
+        }
+
+        XUngrabPointer(kbDisplay, CurrentTime);
+        XUngrabKeyboard(kbDisplay, CurrentTime);
+        inputGrabbed = false;
+        Logger::debug("X11 input grab released");
+    }
+
+    bool isInputGrabbedX11()
+    {
+        return isInputGrabbedX11_internal();
     }
 
 } // namespace vkBasalt

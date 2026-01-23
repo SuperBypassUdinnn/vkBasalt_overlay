@@ -16,6 +16,10 @@ namespace vkBasalt
     };
 
     MouseState getMouseState();
+    
+    // Cursor control for overlay - hide game cursor when overlay opens
+    void hideGameCursor();
+    void showGameCursor();
 
 } // namespace vkBasalt
 

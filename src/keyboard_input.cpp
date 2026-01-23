@@ -36,4 +36,18 @@ namespace vkBasalt
 #endif
         return KeyboardState();
     }
+
+    void grabInput()
+    {
+#if VKBASALT_X11
+        grabInputX11();
+#endif
+    }
+
+    void ungrabInput()
+    {
+#if VKBASALT_X11
+        ungrabInputX11();
+#endif
+    }
 } // namespace vkBasalt

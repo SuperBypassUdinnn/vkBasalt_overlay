@@ -36,6 +36,7 @@ vkBasalt_src = [
     'config.cpp',
     'config_serializer.cpp',
     'settings_manager.cpp',
+    'session_detector.cpp',
     'descriptor_set.cpp',
     'effects/effect.cpp',
     'effects/effect_registry.cpp',
@@ -59,7 +60,7 @@ vkBasalt_src = [
     'keyboard_input.cpp',
     'logger.cpp',
     'logical_swapchain.cpp',
-    'lut_cube.cpp',
+   'lut_cube.cpp',
     'memory.cpp',
     'renderpass.cpp',
     'reshade_uniforms.cpp',
@@ -69,10 +70,13 @@ vkBasalt_src = [
     'stb_image_resize.c',
     'util.cpp',
     'vkdispatch.cpp',
+    'x11_hook.cpp',
 ]
 
 x11_dep = dependency('x11')
 xi_dep = dependency('xi')
+xfixes_dep = dependency('xfixes', required: false)
+dl_dep = meson.get_compiler('cpp').find_library('dl')
 
 conf_paths = configuration_data()
 conf_paths.set_quoted('SYSCONFDIR', join_paths(get_option('prefix'), get_option('sysconfdir')))
@@ -98,7 +102,7 @@ shared_library(meson.project_name().to_lower(),
     link_with: [keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],
-    dependencies : [x11_dep, xi_dep, reshade_dep],
+    dependencies : [x11_dep, xi_dep, xfixes_dep, reshade_dep, dl_dep],
     gnu_symbol_visibility: 'hidden',
     install : true,
     install_dir : lib_dir)

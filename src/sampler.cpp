@@ -1,4 +1,5 @@
 #include "sampler.hpp"
+#include "logger.hpp"
 
 namespace vkBasalt
 {
@@ -80,6 +81,11 @@ namespace vkBasalt
     void
     convertReshadeFilter(const reshadefx::texture_filter& textureFilter, VkFilter& minFilter, VkFilter& magFilter, VkSamplerMipmapMode& mipmapMode)
     {
+        // Initialize to safe defaults in case of unexpected filter value
+        minFilter  = VK_FILTER_LINEAR;
+        magFilter  = VK_FILTER_LINEAR;
+        mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+
         switch (textureFilter)
         {
             case reshadefx::texture_filter::min_mag_mip_point:
@@ -121,6 +127,11 @@ namespace vkBasalt
                 minFilter  = VK_FILTER_LINEAR;
                 magFilter  = VK_FILTER_LINEAR;
                 mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+                return;
+            default:
+                // Unknown filter type - use defaults already set above
+                // Log warning for debugging
+                Logger::warn("Unknown ReShade texture filter type, using linear filtering as fallback");
                 return;
         }
     }

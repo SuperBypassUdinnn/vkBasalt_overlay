@@ -21,4 +21,7 @@ namespace vkBasalt
     uint32_t convertToKeySym(std::string key);
     bool     isKeyPressed(uint32_t ks);
     KeyboardState getKeyboardState();
+
+    void grabInput();
+    void ungrabInput();
 } // namespace vkBasalt

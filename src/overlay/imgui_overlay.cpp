@@ -7,8 +7,7 @@
 #include "input_blocker.hpp"
 #include "config_serializer.hpp"
 
-#include <algorithm>
-#include <cmath>
+#include <set>
 #include <fstream>
 
 #include "imgui/imgui.h"
@@ -180,6 +179,17 @@ namespace vkBasalt
     {
         visible = !visible;
         setInputBlocked(visible);
+        
+        // Control cursor visibility directly - hide game cursor when overlay opens
+        if (visible)
+        {
+            hideGameCursor();
+        }
+        else
+        {
+            showGameCursor();
+        }
+        
         saveToPersistentState();
     }
 
@@ -235,6 +245,18 @@ namespace vkBasalt
     {
         static std::vector<std::string> empty;
         return pEffectRegistry ? pEffectRegistry->getSelectedEffects() : empty;
+    }
+
+    bool ImGuiOverlay::shouldBlockInput() const
+    {
+        if (!visible || !initialized)
+            return false;
+
+        // Use ImGui's built-in input capture detection
+        // WantCaptureMouse = true when ImGui wants to use mouse input (hovering over windows, etc.)
+        // WantCaptureKeyboard = true when ImGui wants to use keyboard input (typing in text fields, etc.)
+        ImGuiIO& io = ImGui::GetIO();
+        return io.WantCaptureMouse || io.WantCaptureKeyboard;
     }
 
     void ImGuiOverlay::saveCurrentConfig()
@@ -440,9 +462,21 @@ namespace vkBasalt
         currentWidth = width;
         currentHeight = height;
 
-        // Wait for previous use of this command buffer to complete
+        // Wait for previous use of this command buffer to complete.
+        // Use timeout to avoid blocking indefinitely when GPU is saturated (avoids hard crash).
+        constexpr uint64_t OVERLAY_FENCE_TIMEOUT_NS = 50 * 1000 * 1000;  // 50 ms
         VkFence fence = commandBufferFences[imageIndex];
-        pLogicalDevice->vkd.WaitForFences(pLogicalDevice->device, 1, &fence, VK_TRUE, UINT64_MAX);
+        VkResult waitResult = pLogicalDevice->vkd.WaitForFences(
+            pLogicalDevice->device, 1, &fence, VK_TRUE, OVERLAY_FENCE_TIMEOUT_NS);
+        if (waitResult == VK_TIMEOUT)
+        {
+            lastOverlayWaitTimedOut = true;
+            static int timeoutLogCounter = 0;
+            if ((timeoutLogCounter++ % 60) == 0)
+                Logger::debug("Overlay skip: GPU busy (fence wait timeout). Avoid editing config at 100% GPU.");
+            return VK_NULL_HANDLE;  // Skip overlay this frame; do not reset fence.
+        }
+        lastOverlayWaitTimedOut = false;
         pLogicalDevice->vkd.ResetFences(pLogicalDevice->device, 1, &fence);
 
         VkCommandBuffer cmd = commandBuffers[imageIndex];

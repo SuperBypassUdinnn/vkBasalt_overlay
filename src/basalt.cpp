@@ -109,6 +109,18 @@ namespace vkBasalt
     ResizeDebounceState resizeDebounce;
     constexpr int64_t RESIZE_DEBOUNCE_MS = 200;
 
+    // Update X11 input grab for overlay blocking. Call after overlay toggle or settings save.
+    void updateInputGrab(LogicalDevice* pDevice)
+    {
+        if (!pDevice || !pDevice->imguiOverlay)
+            return;
+        bool wantGrab = pDevice->imguiOverlay->isVisible() && settingsManager.getOverlayBlockInput();
+        if (wantGrab)
+            grabInput();
+        else
+            ungrabInput();
+    }
+
     // Helper for key press with debounce - returns true on key-down edge
     bool handleKeyPress(uint32_t keySymbol, bool& wasPressed)
     {
@@ -269,6 +281,34 @@ namespace vkBasalt
         cachedParams.dirty = true;
 
         Logger::info("switched to config: " + configPath);
+    }
+
+    // Global helper functions for X11 event hooking
+    bool isOverlayActive()
+    {
+        // Iterate through all devices to find active overlay
+        for (const auto& [_, pLogicalDevice] : deviceMap)
+        {
+            if (pLogicalDevice && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool shouldBlockInput()
+    {
+        // Check if ImGui wants to capture input
+        // This uses ImGui's built-in detection: WantCaptureMouse / WantCaptureKeyboard
+        for (const auto& [_, pLogicalDevice] : deviceMap)
+        {
+            if (pLogicalDevice && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
+            {
+                return pLogicalDevice->imguiOverlay->shouldBlockInput();
+            }
+        }
+        return false;
     }
 
     // Helper function to get available effects separated by source (uses cache)
@@ -1078,6 +1118,7 @@ namespace vkBasalt
             overlayKeySymbol = convertToKeySym(settingsManager.getOverlayKey());
             initInputBlocker(settingsManager.getOverlayBlockInput());
             pDeviceForSettings->imguiOverlay->clearSettingsSaved();
+            updateInputGrab(pDeviceForSettings);
             Logger::info("Settings reloaded from SettingsManager");
         }
 
@@ -1117,7 +1158,10 @@ namespace vkBasalt
         {
             LogicalDevice* pDevice = deviceMap[GetKey(queue)].get();
             if (pDevice->imguiOverlay)
+            {
                 pDevice->imguiOverlay->toggle();
+                updateInputGrab(pDevice);
+            }
         }
 
         // Check for Apply button press in overlay (overlay is at device level)
@@ -1130,22 +1174,41 @@ namespace vkBasalt
             pLogicalDevice->imguiOverlay->clearToggleEffectsRequest();
         }
 
+        bool reloadFromApply = false;
         if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasModifiedParams())
         {
             // If we're loading a new config, don't apply old params - just trigger reload
             if (!pLogicalDevice->imguiOverlay->hasPendingConfig())
                 applyOverlayParams(pLogicalDevice);
 
-            pLogicalDevice->imguiOverlay->clearApplyRequest();
+            reloadFromApply = true;
             shouldReload = true;
         }
 
         if (shouldReload)
         {
-            Logger::info("hot-reloading config and effects...");
+            // Defer reload when GPU is saturated (overlay wait timed out) to avoid hard crash.
+            // Only defer apply-triggered reloads; F10/config change always attempt.
+            bool overlayBusy = pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible()
+                && pLogicalDevice->imguiOverlay->lastFrameTimedOut();
+            if (reloadFromApply && overlayBusy)
+            {
+                static int deferLogCounter = 0;
+                if ((deferLogCounter++ % 60) == 0)
+                    Logger::debug("Deferring effect reload (GPU busy). Retry when overlay is responsive.");
+                // Don't clear apply request; we'll retry next frame.
+            }
+            else
+            {
+                if (reloadFromApply && pLogicalDevice->imguiOverlay)
+                    pLogicalDevice->imguiOverlay->clearApplyRequest();
+                if (pLogicalDevice->imguiOverlay)
+                    pLogicalDevice->imguiOverlay->clearFrameTimedOut();
 
-            // Check if overlay wants to load a different config
-            if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasPendingConfig())
+                Logger::info("hot-reloading config and effects...");
+
+                // Check if overlay wants to load a different config
+                if (pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->hasPendingConfig())
             {
                 std::string newConfigPath = pLogicalDevice->imguiOverlay->getPendingConfigPath();
                 switchConfig(newConfigPath);
@@ -1168,6 +1231,7 @@ namespace vkBasalt
 
                 reloadAllSwapchains(pLogicalDevice, activeEffects);
             }
+            }
         }
 
         // Check for debounced resize reload (separate from config reload)
@@ -1188,6 +1252,10 @@ namespace vkBasalt
                 reloadEffectsForSwapchain(pSwapchain.get(), pConfig.get(), selectedEffects);
             }
         }
+
+        // Keep X11 input grab in sync with overlay visibility and overlayBlockInput
+        // (handles toggle, settings change, and overlay restored visible from persistence)
+        updateInputGrab(pLogicalDevice);
 
         std::vector<VkSemaphore> presentSemaphores;
         presentSemaphores.reserve(pPresentInfo->swapchainCount);

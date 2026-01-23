@@ -3,7 +3,7 @@
 *.so
 *.o
 build*/
-
+*.out
 imgui.ini
 build-debug.sh
 .cache/

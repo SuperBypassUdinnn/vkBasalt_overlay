@@ -1,4 +1,5 @@
 ## Fork Notice
+
 This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental ImGui overlay for in-game effect configuration. Most of this fork was written with vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev. I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it for me.
 
 If you want to request features, feel free to do so, it's still pretty incomplete, and kind of buggy, it may or may not crash or freeze some games. Adding one of those CRT-Guest shaders to a game that already caps-out your GPU to 100% WILL freeze your game and you WILL need to switch to a different TTY to kill the process. Just a heads-up.
@@ -20,8 +21,9 @@ Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr
 
 ## Bugs and Jank
 
-- Mouse input can be weird in some games (especially first person shooters or games that hide your cursor). It will sometimes lock the cursor to the middle of the screen and you have to pause the game or open a menu to be able to use the mouse. Also be careful not to accidentally click things behind the overlay! I am not sure how to fix this issue, there is a really bad workaround that you can enable in the settings where it just force-grabs the cursor with X11 calls, but it's janky as hell. If anybody got any ideas I'm listening.
-- Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. ImGui will freak the fuck out and vertex explode on your ass for about 2 seconds until your entire system hard-crashes.
+- **Wayland Support**: Currently limited. Input handling (keyboard/mouse) requires X11 DISPLAY environment variable. Works well on XWayland, but pure Wayland sessions will not receive input. See [Wayland Troubleshooting](#wayland-troubleshooting) below for workarounds.
+- **Mouse input**: Can be weird in some games (especially first person shooters or games that hide your cursor). It will sometimes lock the cursor to the middle of the screen and you have to pause the game or open a menu to be able to use the mouse.
+- **GPU intensive shaders**: Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. ImGui will freak the fuck out and vertex explode on your ass for about 2 seconds until your entire system hard-crashes.
 
 ## Features
 
@@ -43,6 +45,7 @@ Upstream requires editing config files and restarting. This fork adds:
 ### ReShade Support
 
 Try downloading shaders from these sources
+
 - https://github.com/crosire/reshade-shaders
 - https://github.com/HelelSingh/CRT-Guest-ReShade
 - https://github.com/kevinlekiller/reshade-steam-proton
@@ -60,11 +63,13 @@ Try downloading shaders from these sources
 **Warning!** You must uninstall the original vkBasalt before installing this fork. Both use the same `ENABLE_VKBASALT` environment variable and cannot coexist (see [why](#why-cant-this-fork-coexist-with-original-vkbasalt)).
 
 **AUR**
+
 ```
 yay -S vkbasalt-overlay-git
 ```
 
 **From source**
+
 ```bash
 git clone https://github.com/Boux/vkBasalt_overlay.git
 cd vkBasalt_overlay
@@ -75,25 +80,31 @@ sudo ninja -C build-release install
 ## Usage
 
 ### Test with vkgears
+
 ```bash
 ENABLE_VKBASALT=1 vkgears
 ```
 
 ### Steam
+
 Add to launch options:
+
 ```
 ENABLE_VKBASALT=1 %command%
 ```
 
 ### Lutris
+
 1. Right-click game → Configure
 2. System options → Environment variables
 3. Add `ENABLE_VKBASALT` = `1`
 
 ### Why can't this fork coexist with original vkBasalt?
+
 This fork **cannot** be installed alongside the original vkBasalt because both must use the same `ENABLE_VKBASALT` environment variable. Gamescope and other Vulkan compositors [filter known layer environment variables](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598) to prevent layers from loading twice (on both the compositor and nested apps). Using a different env var name would break this filtering, causing the overlay and all active effects to render twice when using gamescope.
 
 The library and layer names are still different to avoid file conflicts:
+
 - Library: `libvkbasalt-overlay.so` (vs `libvkbasalt.so`)
 - Layer JSON: `vkBasalt-overlay.json` (vs `vkBasalt.json`)
 
@@ -105,11 +116,11 @@ Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config fi
 
 ### Key Bindings
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| Toggle Effects | `Home` | Enable/disable all effects |
-| Reload Config | `F10` | Reload configuration file |
-| Toggle Overlay | `End` | Show/hide the overlay GUI |
+| Key            | Default | Description                |
+| -------------- | ------- | -------------------------- |
+| Toggle Effects | `Home`  | Enable/disable all effects |
+| Reload Config  | `F10`   | Reload configuration file  |
+| Toggle Overlay | `End`   | Show/hide the overlay GUI  |
 
 ### Settings File
 
@@ -142,10 +153,68 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 
 ## Known Limitations
 
-- X11 only for keyboard input (Wayland not fully supported)
+- **Wayland**: Input handling (keyboard and mouse) requires X11. Pure Wayland sessions will show warnings and input will not work.
 - Some ReShade shaders with multiple techniques may not work
 - Depth buffer access is experimental
-- Input blocking feature may cause freezes in some games
+- Input blocking may cause issues in some games (now uses ImGui-based capture instead of X11 grab)
+
+## Wayland Troubleshooting
+
+### Current Status
+
+vkBasalt Overlay requires X11 for input handling (keyboard and mouse). The overlay will detect your session type and provide helpful warnings.
+
+**What works:**
+
+- ✅ Pure X11 sessions
+- ✅ XWayland (Wayland with X11 compatibility layer)
+
+**What doesn't work (yet):**
+
+- ❌ Pure Wayland sessions without DISPLAY variable
+
+### Workaround for Wayland Users
+
+If you're running on Wayland (e.g., KDE Plasma Wayland, GNOME Wayland), the overlay will work through **XWayland**. Most games already run through XWayland by default.
+
+**For Steam games:**
+
+```
+ENABLE_VKBASALT=1 %command%
+```
+
+This usually works without additional changes.
+
+**For native Wayland games** (rare case where DISPLAY is not set):
+
+```
+ENABLE_VKBASALT=1 DISPLAY=:0 %command%
+```
+
+**For Lutris:**
+
+1. Right-click game → Configure
+2. System options → Environment variables
+3. Add `ENABLE_VKBASALT` = `1`
+4. If needed, add `DISPLAY` = `:0`
+
+### Checking Your Session Type
+
+The overlay will log your session type on startup:
+
+```
+# X11 session:
+[vkBasalt] Keyboard input initialized successfully (X11/XWayland)
+
+# Wayland without X11:
+[vkBasalt] WARN: vkBasalt overlay detected Wayland session without X11 DISPLAY.
+[vkBasalt] WARN: Keyboard input will not work on pure Wayland.
+[vkBasalt] WARN: Workaround: Run your game with XWayland by ensuring DISPLAY is set.
+```
+
+### Future Plans
+
+Full native Wayland support is planned but requires significant work (~7-10 weeks). The current implementation prioritizes stability and compatibility with the existing X11/XWayland ecosystem.
 
 ## Credits
 
