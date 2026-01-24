@@ -237,10 +237,10 @@ namespace vkBasalt
             // Handle pointer events when grab is active (GrabModeSync)
             else if ((ev.type == ButtonPress || ev.type == ButtonRelease || ev.type == MotionNotify))
             {
-                // Allow the event to be processed (required for GrabModeSync)
-                // Only if grab is active
+                // Discard pointer events when grab is active (prevents events from reaching the game)
+                // AsyncPointer allows overlay to process events without replaying to game
                 if (isInputGrabbedX11_internal())
-                    XAllowEvents(kbDisplay, ReplayPointer, CurrentTime);
+                    XAllowEvents(kbDisplay, AsyncPointer, CurrentTime);
             }
         }
 
@@ -386,18 +386,31 @@ namespace vkBasalt
         {
             if (xfixesAvailable)
             {
+                // Show cursor on all screens/windows
                 XFixesShowCursor(kbDisplay, DefaultRootWindow(kbDisplay));
             }
             else
             {
-                // Undefine cursor to restore default
-                XUndefineCursor(kbDisplay, DefaultRootWindow(kbDisplay));
+                // Undefine cursor to restore default on root window
+                Window rootWin = DefaultRootWindow(kbDisplay);
+                XUndefineCursor(kbDisplay, rootWin);
+                
+                // Also try to get focused window and restore there
+                Window focusedWin = None;
+                int revert = 0;
+                XGetInputFocus(kbDisplay, &focusedWin, &revert);
+                if (focusedWin != None && focusedWin != PointerRoot && focusedWin != rootWin)
+                {
+                    XUndefineCursor(kbDisplay, focusedWin);
+                }
             }
             cursorHidden = false;
+            Logger::debug("Cursor restored");
         }
 
         XUngrabPointer(kbDisplay, CurrentTime);
         XUngrabKeyboard(kbDisplay, CurrentTime);
+        XFlush(kbDisplay);  // Ensure all changes are sent to X server
         inputGrabbed = false;
         Logger::debug("X11 input grab released");
     }

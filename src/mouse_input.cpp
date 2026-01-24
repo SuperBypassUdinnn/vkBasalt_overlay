@@ -77,10 +77,11 @@ namespace vkBasalt
             // Handle pointer events when grab is active (GrabModeSync)
             if (ev.type == ButtonPress || ev.type == ButtonRelease || ev.type == MotionNotify)
             {
-                // Allow the event to be processed (required for GrabModeSync)
+                // Discard pointer events when grab is active (prevents events from reaching the game)
+                // AsyncPointer allows overlay to process events without replaying to game
                 if (vkBasalt::isInputGrabbedX11())
                 {
-                    XAllowEvents(display, ReplayPointer, CurrentTime);
+                    XAllowEvents(display, AsyncPointer, CurrentTime);
                 }
             }
             
@@ -143,11 +144,7 @@ namespace vkBasalt
 
         if (!cursorHidden)
         {
-            // Ungrab pointer and keyboard first
-            XUngrabPointer(display, CurrentTime);
-            XUngrabKeyboard(display, CurrentTime);
-            
-            // Hide cursor using XFixes
+            // Hide cursor using XFixes (don't ungrab - that's managed by keyboard_input_x11)
             XFixesHideCursor(display, DefaultRootWindow(display));
             cursorHidden = true;
             XFlush(display);
