@@ -207,7 +207,10 @@ namespace vkBasalt
         Logger::info("Applying parameters from overlay - effects will read from EffectRegistry");
     }
 
-    // Initialize configs: base (vkBasalt.conf) + current (from env/default_config)
+    // Current app exe name for UI display and per-app config
+    std::string g_currentAppExe;
+
+    // Initialize configs: base (vkBasalt.conf) + current (from env/per-app/default_config)
     void initConfigs()
     {
         if (pBaseConfig != nullptr)
@@ -222,17 +225,33 @@ namespace vkBasalt
         // Load base config (vkBasalt.conf) - used for paths, effect definitions
         pBaseConfig = std::make_shared<Config>();
 
-        // Determine current config path
+        // Detect current app name (stored globally for UI)
+        g_currentAppExe = ConfigSerializer::detectCurrentApp();
+        if (!g_currentAppExe.empty())
+            Logger::info("Detected app: " + g_currentAppExe);
+
+        // Determine current config path (priority: env > per-app > global default)
         std::string currentConfigPath;
 
-        // 1. Check env var
+        // 1. Check env var (highest priority)
         const char* envConfig = std::getenv("VKBASALT_CONFIG_FILE");
         if (envConfig && *envConfig)
         {
             currentConfigPath = envConfig;
+            Logger::info("Using config from env var: " + currentConfigPath);
         }
-        // 2. Check default_config file
-        else
+        // 2. Check per-app config
+        else if (!g_currentAppExe.empty())
+        {
+            std::string appConfigName = ConfigSerializer::getConfigForApp(g_currentAppExe);
+            if (!appConfigName.empty())
+            {
+                currentConfigPath = ConfigSerializer::getConfigsDir() + "/" + appConfigName + ".conf";
+                Logger::info("Using per-app config for '" + g_currentAppExe + "': " + appConfigName);
+            }
+        }
+        // 3. Check global default_config file
+        if (currentConfigPath.empty())
         {
             std::string defaultName = ConfigSerializer::getDefaultConfig();
             if (!defaultName.empty())
@@ -309,6 +328,12 @@ namespace vkBasalt
             }
         }
         return false;
+    }
+
+    // Returns the detected app executable name (for UI display and per-app config)
+    const std::string& getCurrentApp()
+    {
+        return g_currentAppExe;
     }
 
     // Helper function to get available effects separated by source (uses cache)

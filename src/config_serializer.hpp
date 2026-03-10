@@ -9,6 +9,12 @@
 
 namespace vkBasalt
 {
+    // Mapping antara executable app ke config name
+    struct AppConfigEntry
+    {
+        std::string appExe;     // Nama executable (e.g. "game.exe", "minecraft")
+        std::string configName; // Nama config di configs/ dir
+    };
     // Serialized parameter format for config files
     struct ConfigParam
     {
@@ -84,6 +90,20 @@ namespace vkBasalt
 
         // Ensure vkBasalt.conf exists with defaults (call early at startup)
         static void ensureConfigExists();
+
+        // Per-app config management
+        // Simpan di ~/.config/vkBasalt-overlay/app_configs.json
+        static std::vector<AppConfigEntry> loadAppConfigs();
+        static bool saveAppConfigs(const std::vector<AppConfigEntry>& entries);
+        static std::string getAppConfigPath();
+
+        // Deteksi nama executable saat ini dari /proc/self/exe
+        static std::string detectCurrentApp();
+
+        // CRUD untuk asosiasi app → config
+        static std::string getConfigForApp(const std::string& appExe);
+        static bool setConfigForApp(const std::string& appExe, const std::string& configName);
+        static bool removeConfigForApp(const std::string& appExe);
     };
 
 } // namespace vkBasalt

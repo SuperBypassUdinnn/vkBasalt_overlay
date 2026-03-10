@@ -8,6 +8,8 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <algorithm>
+#include <unistd.h>
+#include <limits.h>
 
 namespace vkBasalt
 {
@@ -485,6 +487,217 @@ namespace vkBasalt
         file.close();
         Logger::info("Saved shader manager config to: " + configPath);
         return true;
+    }
+
+
+    // ─── Per-App Config Implementation ────────────────────────────────────────
+
+    std::string ConfigSerializer::getAppConfigPath()
+    {
+        return getBaseConfigDir() + "/app_configs.json";
+    }
+
+    std::string ConfigSerializer::detectCurrentApp()
+    {
+        // Baca /proc/self/exe untuk mendapatkan path executable saat ini
+        char exePath[PATH_MAX] = {0};
+        ssize_t len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+        if (len <= 0)
+            return "";
+
+        std::string fullPath(exePath, len);
+
+        // Ambil basename saja (contoh: "/path/to/game.exe" → "game.exe")
+        size_t sep = fullPath.rfind('/');
+        if (sep != std::string::npos)
+            return fullPath.substr(sep + 1);
+
+        return fullPath;
+    }
+
+    // Helper: escape JSON string (escaping backslash & doublequote)
+    static std::string jsonEscape(const std::string& s)
+    {
+        std::string out;
+        for (char c : s)
+        {
+            if (c == '"')  out += "\\\"";
+            else if (c == '\\') out += "\\\\";
+            else out += c;
+        }
+        return out;
+    }
+
+    // Helper: unescape JSON string
+    static std::string jsonUnescape(const std::string& s)
+    {
+        std::string out;
+        for (size_t i = 0; i < s.size(); ++i)
+        {
+            if (s[i] == '\\' && i + 1 < s.size())
+            {
+                ++i;
+                if (s[i] == '"')  out += '"';
+                else if (s[i] == '\\') out += '\\';
+                else { out += '\\'; out += s[i]; }
+            }
+            else out += s[i];
+        }
+        return out;
+    }
+
+    std::vector<AppConfigEntry> ConfigSerializer::loadAppConfigs()
+    {
+        std::vector<AppConfigEntry> entries;
+        std::string path = getAppConfigPath();
+        std::ifstream file(path);
+        if (!file.is_open())
+            return entries;  // File belum ada, return kosong
+
+        // Simple JSON parser: expect format { "appExe": "configName", ... }
+        std::string content((std::istreambuf_iterator<char>(file)),
+                             std::istreambuf_iterator<char>());
+        file.close();
+
+        // Parse string pairs dengan simple state machine
+        auto skipWs = [&](size_t pos) {
+            while (pos < content.size() && std::isspace((unsigned char)content[pos]))
+                ++pos;
+            return pos;
+        };
+
+        auto parseString = [&](size_t pos, std::string& out) -> size_t {
+            pos = skipWs(pos);
+            if (pos >= content.size() || content[pos] != '"')
+                return std::string::npos;
+            ++pos; // skip opening quote
+            out.clear();
+            while (pos < content.size() && content[pos] != '"')
+            {
+                if (content[pos] == '\\' && pos + 1 < content.size())
+                {
+                    ++pos;
+                    if (content[pos] == '"') out += '"';
+                    else if (content[pos] == '\\') out += '\\';
+                    else { out += '\\'; out += content[pos]; }
+                }
+                else out += content[pos];
+                ++pos;
+            }
+            if (pos < content.size()) ++pos; // skip closing quote
+            return pos;
+        };
+
+        size_t i = skipWs(0);
+        if (i >= content.size() || content[i] != '{')
+            return entries;
+        ++i; // skip {
+
+        while (true)
+        {
+            i = skipWs(i);
+            if (i >= content.size() || content[i] == '}')
+                break;
+            if (content[i] == ',') { ++i; continue; }
+
+            AppConfigEntry entry;
+            i = parseString(i, entry.appExe);
+            if (i == std::string::npos) break;
+
+            i = skipWs(i);
+            if (i >= content.size() || content[i] != ':') break;
+            ++i; // skip :
+
+            i = parseString(i, entry.configName);
+            if (i == std::string::npos) break;
+
+            if (!entry.appExe.empty())
+                entries.push_back(entry);
+        }
+
+        return entries;
+    }
+
+    bool ConfigSerializer::saveAppConfigs(const std::vector<AppConfigEntry>& entries)
+    {
+        std::string baseDir = getBaseConfigDir();
+        if (baseDir.empty()) return false;
+        mkdir(baseDir.c_str(), 0755);
+
+        std::string path = getAppConfigPath();
+        std::ofstream file(path);
+        if (!file.is_open())
+        {
+            Logger::err("Could not write app_configs.json: " + path);
+            return false;
+        }
+
+        file << "{\n";
+        for (size_t i = 0; i < entries.size(); ++i)
+        {
+            file << "  \"" << jsonEscape(entries[i].appExe) << "\": \""
+                 << jsonEscape(entries[i].configName) << "\"";
+            if (i + 1 < entries.size()) file << ",";
+            file << "\n";
+        }
+        file << "}\n";
+        file.close();
+
+        Logger::info("Saved app_configs.json: " + path);
+        return true;
+    }
+
+    std::string ConfigSerializer::getConfigForApp(const std::string& appExe)
+    {
+        if (appExe.empty()) return "";
+        auto entries = loadAppConfigs();
+        for (const auto& e : entries)
+        {
+            if (e.appExe == appExe)
+                return e.configName;
+        }
+        return "";
+    }
+
+    bool ConfigSerializer::setConfigForApp(const std::string& appExe, const std::string& configName)
+    {
+        if (appExe.empty()) return false;
+        auto entries = loadAppConfigs();
+
+        // Update jika sudah ada, insert jika belum
+        bool found = false;
+        for (auto& e : entries)
+        {
+            if (e.appExe == appExe)
+            {
+                e.configName = configName;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            entries.push_back({appExe, configName});
+
+        Logger::info("Set per-app config: " + appExe + " -> " + configName);
+        return saveAppConfigs(entries);
+    }
+
+    bool ConfigSerializer::removeConfigForApp(const std::string& appExe)
+    {
+        if (appExe.empty()) return false;
+        auto entries = loadAppConfigs();
+        auto before = entries.size();
+
+        entries.erase(
+            std::remove_if(entries.begin(), entries.end(),
+                [&](const AppConfigEntry& e) { return e.appExe == appExe; }),
+            entries.end());
+
+        if (entries.size() == before)
+            return false;  // Tidak ada yang dihapus
+
+        Logger::info("Removed per-app config for: " + appExe);
+        return saveAppConfigs(entries);
     }
 
 } // namespace vkBasalt
