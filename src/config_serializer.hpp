@@ -91,6 +91,10 @@ namespace vkBasalt
         // Ensure vkBasalt.conf exists with defaults (call early at startup)
         static void ensureConfigExists();
 
+        // Ensure configs/default.conf exists (create with no effects if missing)
+        // Returns the path to the default config file
+        static std::string ensureDefaultConfig();
+
         // Per-app config management
         // Simpan di ~/.config/vkBasalt-overlay/app_configs.json
         static std::vector<AppConfigEntry> loadAppConfigs();

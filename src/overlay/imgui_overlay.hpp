@@ -111,7 +111,6 @@ namespace vkBasalt
         // View rendering methods (implemented in separate files)
         void renderAddEffectsView();
         void renderConfigManagerView();
-        void renderAppConfigView();  // Per-app config associations
         void renderSettingsView(const KeyboardState& keyboard);
         void renderShaderManagerView();
         void renderShaderTestSection();  // Shader test UI (part of shader manager)
@@ -178,10 +177,6 @@ namespace vkBasalt
         char saveConfigName[64] = "";
         std::string pendingConfigPath;
         bool lastOverlayWaitTimedOut = false;  // Set when WaitForFences times out (GPU saturated)
-
-        // Per-app config UI state
-        float appConfigFeedbackTimer = 0.0f;  // Countdown timer for feedback message
-        std::string appConfigFeedbackMsg;     // Message to show as feedback
     };
 
 } // namespace vkBasalt

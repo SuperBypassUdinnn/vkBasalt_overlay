@@ -345,6 +345,41 @@ namespace vkBasalt
         Logger::info("Created default vkBasalt.conf");
     }
 
+    std::string ConfigSerializer::ensureDefaultConfig()
+    {
+        std::string configsDir = getConfigsDir();
+        if (configsDir.empty())
+            return "";
+
+        // Pastikan direktori configs/ ada
+        mkdir(configsDir.c_str(), 0755);
+
+        std::string defaultPath = configsDir + "/default.conf";
+
+        // Jika sudah ada, langsung return
+        struct stat st;
+        if (stat(defaultPath.c_str(), &st) == 0)
+            return defaultPath;
+
+        // Buat default.conf baru dengan effects kosong (no active filters)
+        std::ofstream file(defaultPath);
+        if (!file.is_open())
+        {
+            Logger::err("Could not create default.conf: " + defaultPath);
+            return "";
+        }
+
+        file << "# Default config - no active filters\n";
+        file << "# This config is used automatically for any game without a specific association.\n";
+        file << "# Add effects by loading this config in the overlay and selecting shaders.\n";
+        file << "\n";
+        file << "effects = \n";
+        file.close();
+
+        Logger::info("Created default config: " + defaultPath);
+        return defaultPath;
+    }
+
     // Case-insensitive string comparison helper
     static bool equalsIgnoreCaseLocal(const std::string& a, const std::string& b)
     {
@@ -499,20 +534,85 @@ namespace vkBasalt
 
     std::string ConfigSerializer::detectCurrentApp()
     {
-        // Baca /proc/self/exe untuk mendapatkan path executable saat ini
+        // ── Strategi 1: SteamAppId (paling reliable untuk game Steam/Proton) ─────
+        // Setiap game Steam punya App ID unik, bahkan saat dijalankan via Proton yang sama
+        const char* steamAppId = std::getenv("SteamAppId");
+        if (!steamAppId || !*steamAppId)
+            steamAppId = std::getenv("STEAM_COMPAT_APP_ID");  // Fallback env var
+
+        if (steamAppId && *steamAppId && std::string(steamAppId) != "0")
+        {
+            std::string result = "steam_" + std::string(steamAppId);
+            Logger::debug("detectCurrentApp: Steam AppId = " + result);
+            return result;
+        }
+
+        // ── Strategi 2: Parse /proc/self/cmdline untuk menemukan .exe game ────────
+        // Wine/Proton dipanggil sebagai: wine64-preloader /path/to/game.exe [args...]
+        // Kita ambil argumen pertama yang diakhiri .exe atau .EXE
+        {
+            std::ifstream cmdline("/proc/self/cmdline", std::ios::binary);
+            if (cmdline.is_open())
+            {
+                std::string content((std::istreambuf_iterator<char>(cmdline)),
+                                     std::istreambuf_iterator<char>());
+
+                // Argumen di-delimit oleh null byte (\0)
+                std::string exeArg;
+                std::string token;
+                for (size_t i = 0; i <= content.size(); ++i)
+                {
+                    char c = (i < content.size()) ? content[i] : '\0';
+                    if (c == '\0')
+                    {
+                        // Cek apakah token ini berakhir dengan .exe / .EXE
+                        if (token.size() > 4)
+                        {
+                            std::string ext = token.substr(token.size() - 4);
+                            // Lowercase ext untuk case-insensitive check
+                            for (char& ch : ext) ch = (char)std::tolower((unsigned char)ch);
+                            if (ext == ".exe")
+                            {
+                                // Ambil basename saja
+                                size_t sep = token.rfind('/');
+                                if (sep == std::string::npos) sep = token.rfind('\\');
+                                exeArg = (sep != std::string::npos) ? token.substr(sep + 1) : token;
+
+                                // Lowercase nama exe agar konsisten
+                                for (char& ch : exeArg)
+                                    ch = (char)std::tolower((unsigned char)ch);
+                                break;
+                            }
+                        }
+                        token.clear();
+                    }
+                    else
+                    {
+                        token += c;
+                    }
+                }
+
+                if (!exeArg.empty())
+                {
+                    Logger::debug("detectCurrentApp: Wine exe from cmdline = " + exeArg);
+                    return exeArg;
+                }
+            }
+        }
+
+        // ── Strategi 3: /proc/self/exe basename (fallback untuk native games) ─────
         char exePath[PATH_MAX] = {0};
         ssize_t len = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
-        if (len <= 0)
-            return "";
+        if (len > 0)
+        {
+            std::string fullPath(exePath, len);
+            size_t sep = fullPath.rfind('/');
+            std::string result = (sep != std::string::npos) ? fullPath.substr(sep + 1) : fullPath;
+            Logger::debug("detectCurrentApp: exe basename = " + result);
+            return result;
+        }
 
-        std::string fullPath(exePath, len);
-
-        // Ambil basename saja (contoh: "/path/to/game.exe" → "game.exe")
-        size_t sep = fullPath.rfind('/');
-        if (sep != std::string::npos)
-            return fullPath.substr(sep + 1);
-
-        return fullPath;
+        return "";
     }
 
     // Helper: escape JSON string (escaping backslash & doublequote)

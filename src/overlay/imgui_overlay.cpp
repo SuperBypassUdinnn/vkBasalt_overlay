@@ -590,20 +590,12 @@ namespace vkBasalt
             renderSettingsView(keyboard);
         ImGui::End();
 
-        if (ImGui::Begin("App Config"))
-            renderAppConfigView();
-        ImGui::End();
-
         if (ImGui::Begin("Diagnostics"))
             renderDiagnosticsView();
         ImGui::End();
 
         // Debug window (separate, controlled by setting)
         renderDebugWindow();
-
-        // Tick per-app feedback timer
-        if (appConfigFeedbackTimer > 0.0f)
-            appConfigFeedbackTimer -= ImGui::GetIO().DeltaTime;
 
         // Global auto-apply check (runs regardless of which tab is active)
         if (settingsManager.getAutoApply() && paramsDirty)

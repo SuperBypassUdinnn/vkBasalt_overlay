@@ -250,12 +250,13 @@ namespace vkBasalt
                 Logger::info("Using per-app config for '" + g_currentAppExe + "': " + appConfigName);
             }
         }
-        // 3. Check global default_config file
+        // 3. Fallback: gunakan configs/default.conf (buat jika belum ada)
+        // Ini memastikan semua app tanpa asosiasi mendapat config bersih tanpa filter aktif
         if (currentConfigPath.empty())
         {
-            std::string defaultName = ConfigSerializer::getDefaultConfig();
-            if (!defaultName.empty())
-                currentConfigPath = ConfigSerializer::getConfigsDir() + "/" + defaultName + ".conf";
+            currentConfigPath = ConfigSerializer::ensureDefaultConfig();
+            if (!currentConfigPath.empty())
+                Logger::info("Using default config (no per-app association found)");
         }
 
         // Load current config if specified, otherwise use base
@@ -270,12 +271,12 @@ namespace vkBasalt
             }
             else
             {
-                pConfig = pBaseConfig;  // Fall back to base
+                pConfig = pBaseConfig;  // Fall back to base jika file rusak
             }
         }
         else
         {
-            pConfig = pBaseConfig;  // No current config, use base
+            pConfig = pBaseConfig;  // Absolute fallback
         }
 
         // Initialize effect registry with current config
