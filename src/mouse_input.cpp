@@ -8,11 +8,6 @@
 #include <cstdlib>
 #include <cstring>
 
-// Forward declaration - avoid circular dependency
-namespace vkBasalt {
-    bool isInputGrabbedX11();
-}
-
 namespace vkBasalt
 {
     static Display* display = nullptr;
@@ -68,22 +63,11 @@ namespace vkBasalt
             }
         }
 
-        // Process scroll events and pointer events when grab is active
+        // Process scroll events via XI2 raw button events
         while (XPending(display) > 0)
         {
             XEvent ev;
             XNextEvent(display, &ev);
-            
-            // Handle pointer events when grab is active (GrabModeSync)
-            if (ev.type == ButtonPress || ev.type == ButtonRelease || ev.type == MotionNotify)
-            {
-                // Discard pointer events when grab is active (prevents events from reaching the game)
-                // AsyncPointer allows overlay to process events without replaying to game
-                if (vkBasalt::isInputGrabbedX11())
-                {
-                    XAllowEvents(display, AsyncPointer, CurrentTime);
-                }
-            }
             
             if (ev.xcookie.type == GenericEvent && ev.xcookie.extension == xiOpcode &&
                 XGetEventData(display, &ev.xcookie))

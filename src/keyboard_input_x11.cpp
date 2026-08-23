@@ -31,7 +31,7 @@ namespace vkBasalt
     static bool endPressed = false;
 
     // Input grab state
-    static bool inputGrabbed = false;
+    static bool inputGrabbed = false;  // true = overlay has hidden cursor and is managing input
     static bool cursorHidden = false;
     static int xfixesEventBase = 0;
     static int xfixesErrorBase = 0;
@@ -234,14 +234,6 @@ namespace vkBasalt
                 }
                 XFreeEventData(kbDisplay, &ev.xcookie);
             }
-            // Handle pointer events when grab is active (GrabModeSync)
-            else if ((ev.type == ButtonPress || ev.type == ButtonRelease || ev.type == MotionNotify))
-            {
-                // Discard pointer events when grab is active (prevents events from reaching the game)
-                // AsyncPointer allows overlay to process events without replaying to game
-                if (isInputGrabbedX11_internal())
-                    XAllowEvents(kbDisplay, AsyncPointer, CurrentTime);
-            }
         }
 
         state.typedChars = typedCharsAccumulator;
@@ -286,66 +278,25 @@ namespace vkBasalt
         }
     }
 
+    // grabInputX11: Hide system cursor and mark overlay as active.
+    // Input blocking itself is handled by the x11_hook.cpp LD_PRELOAD hooks
+    // (XNextEvent, XQueryPointer, XQueryKeymap, XGetEventData).
+    // We intentionally do NOT call XGrabPointer / XGrabKeyboard here because:
+    //   1. Wine often already holds a pointer grab (cursor-lock for camera).
+    //      Grabbing over it causes GrabNotViewable / AlreadyGrabbed failures.
+    //   2. GrabModeSync freezes the pointer event queue, requiring XAllowEvents
+    //      to be called every frame — complex and fragile.
+    //   3. The hook-based approach works without any OS-level grab.
     void grabInputX11()
     {
         initKeyboardX11();
-        if (!kbDisplay)
+        if (!kbDisplay || inputGrabbed)
             return;
 
-        if (inputGrabbed)
-            return;
-
-        // Initialize XFixes for cursor hiding
         initXFixes();
 
-        // Use root window for more aggressive grab (works better with Wine/Steam)
         Window grabWin = DefaultRootWindow(kbDisplay);
-        
-        // Try to get the focused window first, but fall back to root
-        Window focusedWin = None;
-        int revert = 0;
-        XGetInputFocus(kbDisplay, &focusedWin, &revert);
-        if (focusedWin != None && focusedWin != PointerRoot)
-        {
-            // Try grabbing on focused window first (more precise)
-            int ptr = XGrabPointer(kbDisplay, focusedWin, False,
-                                   ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask | LeaveWindowMask,
-                                   GrabModeSync, GrabModeAsync, None, None, CurrentTime);
-            if (ptr == GrabSuccess)
-            {
-                grabWin = focusedWin;
-            }
-            else
-            {
-                // Fall back to root window if focused window grab fails
-                Logger::debug("Grab on focused window failed, trying root window");
-                grabWin = DefaultRootWindow(kbDisplay);
-            }
-        }
 
-        // Grab pointer with GrabModeSync to prevent game from processing input
-        // GrabModeSync freezes pointer until we call XAllowEvents
-        int ptr = XGrabPointer(kbDisplay, grabWin, False,
-                               ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask | LeaveWindowMask,
-                               GrabModeSync, GrabModeAsync, None, None, CurrentTime);
-        if (ptr != GrabSuccess)
-        {
-            Logger::warn("XGrabPointer failed (code " + std::to_string(ptr) +
-                         "). Overlay input blocking may not work.");
-            return;
-        }
-
-        // Grab keyboard
-        int kbd = XGrabKeyboard(kbDisplay, grabWin, False, GrabModeAsync, GrabModeAsync, CurrentTime);
-        if (kbd != GrabSuccess)
-        {
-            XUngrabPointer(kbDisplay, CurrentTime);
-            Logger::warn("XGrabKeyboard failed (code " + std::to_string(kbd) +
-                         "). Overlay input blocking may not work.");
-            return;
-        }
-
-        // Hide system cursor using XFixes if available
         if (xfixesAvailable)
         {
             XFixesHideCursor(kbDisplay, grabWin);
@@ -354,7 +305,7 @@ namespace vkBasalt
         }
         else
         {
-            // Fallback: try to create an invisible cursor
+            // Fallback: invisible cursor via empty pixmap
             char empty_bitmap[] = {0, 0, 0, 0, 0, 0, 0, 0};
             Pixmap empty_pixmap = XCreateBitmapFromData(kbDisplay, grabWin, empty_bitmap, 8, 8);
             if (empty_pixmap != None)
@@ -366,53 +317,47 @@ namespace vkBasalt
                     XDefineCursor(kbDisplay, grabWin, invisible_cursor);
                     XFreeCursor(kbDisplay, invisible_cursor);
                     cursorHidden = true;
-                    Logger::debug("System cursor hidden (invisible cursor)");
+                    Logger::debug("System cursor hidden (invisible cursor fallback)");
                 }
                 XFreePixmap(kbDisplay, empty_pixmap);
             }
         }
 
         inputGrabbed = true;
-        Logger::debug("X11 input grab active (overlay blocking game input)");
+        Logger::debug("Input blocking active (hook-based; cursor hidden)");
     }
 
+    // ungrabInputX11: Show system cursor and release overlay's input-active state.
     void ungrabInputX11()
     {
         if (!kbDisplay || !inputGrabbed)
             return;
 
-        // Show cursor again if we hid it
         if (cursorHidden)
         {
             if (xfixesAvailable)
             {
-                // Show cursor on all screens/windows
                 XFixesShowCursor(kbDisplay, DefaultRootWindow(kbDisplay));
             }
             else
             {
-                // Undefine cursor to restore default on root window
+                // Restore default cursor on root window and focused window
                 Window rootWin = DefaultRootWindow(kbDisplay);
                 XUndefineCursor(kbDisplay, rootWin);
-                
-                // Also try to get focused window and restore there
+
                 Window focusedWin = None;
                 int revert = 0;
                 XGetInputFocus(kbDisplay, &focusedWin, &revert);
                 if (focusedWin != None && focusedWin != PointerRoot && focusedWin != rootWin)
-                {
                     XUndefineCursor(kbDisplay, focusedWin);
-                }
             }
             cursorHidden = false;
             Logger::debug("Cursor restored");
         }
 
-        XUngrabPointer(kbDisplay, CurrentTime);
-        XUngrabKeyboard(kbDisplay, CurrentTime);
-        XFlush(kbDisplay);  // Ensure all changes are sent to X server
+        XFlush(kbDisplay);
         inputGrabbed = false;
-        Logger::debug("X11 input grab released");
+        Logger::debug("Input blocking released (cursor shown; hooks remain passive)");
     }
 
     bool isInputGrabbedX11()
