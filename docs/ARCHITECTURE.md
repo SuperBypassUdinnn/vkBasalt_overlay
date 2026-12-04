@@ -108,7 +108,9 @@ requires the layer to be **preloaded** (`LD_PRELOAD`); loaded only via the Vulka
 (`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005). The blocking gate
 is the `input_blocker` state (overlay visible + `overlayBlockInput` config) — NOT ImGui's
 `WantCapture*` flags, which only cover hover/text-focus and would leave the game receiving
-input while the overlay is open (F-005 defect D3).
+input while the overlay is open (F-005 defect D3). Throttled per-hook call counters
+(`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
+diagnosing whether the game's Xlib calls actually flow through the interpositions.
 
 ## 7. Build & Packaging
 

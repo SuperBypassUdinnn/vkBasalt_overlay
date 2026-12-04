@@ -1,7 +1,24 @@
 #include "input_hook_control.hpp"
+#include "input_blocker.hpp"
+#include "logger.hpp"
 #include <X11/Xlib.h>
+#include <atomic>
 #include <dlfcn.h>
 #include <cstring>
+
+// F-005 diagnostics: per-hook invocation counters (throttled log). They prove
+// whether the game's (wine's) Xlib calls actually flow through the interposed
+// hooks, or bypass them entirely.
+#define HOOK_TRACE(name)                                                                  \
+    do                                                                                    \
+    {                                                                                     \
+        static std::atomic<uint64_t> s_hook_calls{0};                                     \
+        uint64_t n = ++s_hook_calls;                                                      \
+        if (n == 1 || n % 500 == 0)                                                       \
+            vkBasalt::Logger::debug(std::string("x11_hook ") + name + " calls=" +         \
+                                    std::to_string(n) + " blocking=" +                    \
+                                    (vkBasalt::isInputBlocked() ? "yes" : "no"));         \
+    } while (0)
 
 // XI2 event type constants - stable ABI values, no XInput2.h needed
 // Source: https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/blob/master/include/X11/extensions/XI2.h
@@ -107,6 +124,7 @@ extern "C"
         if (!real_XNextEvent)
             real_XNextEvent = (XNextEvent_ptr) dlsym(RTLD_NEXT, "XNextEvent");
 
+        HOOK_TRACE("XNextEvent");
         int result = real_XNextEvent(display, event_return);
 
         // Detect overlay open/close transitions for key-stuck and cursor-freeze state
@@ -200,6 +218,7 @@ extern "C"
         if (!real_XQueryPointer)
             real_XQueryPointer = (XQueryPointer_ptr) dlsym(RTLD_NEXT, "XQueryPointer");
 
+        HOOK_TRACE("XQueryPointer");
         Bool result = real_XQueryPointer(display, w, root_return, child_return,
                                          root_x_return, root_y_return, win_x_return, win_y_return,
                                          mask_return);
@@ -239,6 +258,7 @@ extern "C"
             real_XQueryKeymap = (XQueryKeymap_ptr) dlsym(RTLD_NEXT, "XQueryKeymap");
         }
 
+        HOOK_TRACE("XQueryKeymap");
         int result = real_XQueryKeymap(display, keys_return);
 
         // Block all keyboard state when overlay is active and wants input
@@ -303,6 +323,7 @@ extern "C"
         if (!real_XGetEventData)
             real_XGetEventData = (XGetEventData_ptr) dlsym(RTLD_NEXT, "XGetEventData");
 
+        HOOK_TRACE("XGetEventData");
         Bool result = real_XGetEventData(display, cookie);
 
         if (!result || !cookie)
