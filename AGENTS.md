@@ -50,6 +50,7 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
 - Automated Pipeline Gate: `python3 scripts/verify_pipeline.py --fast` (fast iterations) or `python3 scripts/verify_pipeline.py` (full pre-PR)
 - Backlog Parity Gate: `python3 scripts/sync_backlog_status.py --check`
 - Documentation Drift Gate: `python3 scripts/doc_drift_check.py --check`
+- Input-Blocking E2E (manual, headless Xvfb): `scripts/e2e/e2e_input_blocking.sh <layer.so>` — measures overlay input leaks per load mode (issue #6)
 
 ## Architectural & Behavioral Governance
 
