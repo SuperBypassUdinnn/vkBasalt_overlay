@@ -205,7 +205,11 @@ namespace vkBasalt
         if (!kbDisplay || !xiInitialized)
             return state;
 
-        // Process keyboard events
+        // Process keyboard events.
+        // Bypass our own hooks for the whole drain: these events feed the overlay,
+        // and an active blocking state would otherwise neutralize them (keycode 0,
+        // raw detail zeroed) - see F-005 defect D2.
+        beginOverlayPolling();
         while (XPending(kbDisplay) > 0)
         {
             XEvent ev;
@@ -228,6 +232,7 @@ namespace vkBasalt
                 XFreeEventData(kbDisplay, &ev.xcookie);
             }
         }
+        endOverlayPolling();
 
         state.typedChars = typedCharsAccumulator;
         state.lastKeyName = lastKeyNameAccumulator;
