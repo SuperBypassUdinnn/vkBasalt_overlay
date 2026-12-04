@@ -1,0 +1,71 @@
+name: Bug Report
+description: Report a crash, freeze, visual glitch, or broken feature in this fork
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug. This fork tracks its own patches
+        (XWayland session detection, per-app configs) separately from the upstream
+        overlay GUI, so please state which component misbehaves.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Effect pipeline (CAS/FXAA/SMAA/Deband/LUT/ReShade FX)
+        - Overlay GUI (End key, dockable windows)
+        - Input (keyboard/mouse hotkeys)
+        - Session detection (XWayland/native Wayland)
+        - Config / per-app profiles (app_configs.json)
+        - Build / install / CI
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: session
+    attributes:
+      label: Display session
+      options:
+        - X11
+        - XWayland (game under Proton/Wine)
+        - XWayland (native Linux game)
+        - Pure Wayland (no DISPLAY)
+        - Gamescope
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, expected vs actual behavior. For crashes include the exact key transition (e.g. alt-tab, fullscreen toggle).
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs & diagnostics
+      description: |
+        Run the game with `VKBASALT_LOG_LEVEL=debug` and paste the [vkBasalt] lines.
+        For segfaults: `coredumpctl list` and `coredumpctl info <PID>`.
+      render: shell
+
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: Commit hash or AUR package version of this fork.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Distro, kernel, GPU(s) and driver, compositor (e.g. KWin 6.x on Wayland), Vulkan driver.
+    validations:
+      required: true
