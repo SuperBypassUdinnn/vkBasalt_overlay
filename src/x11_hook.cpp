@@ -157,6 +157,18 @@ extern "C"
         if (g_isOverlayPolling || !overlayNowActive)
             return;
 
+        // F-005 diagnostics: log what the game's event stream actually carries
+        // while blocking is active (keys always, motion sampled).
+        static std::atomic<uint64_t> s_evtSeen{0};
+        uint64_t seen = ++s_evtSeen;
+        bool isKeyEvt = (event_return->type == KeyPress || event_return->type == KeyRelease);
+        if (isKeyEvt || seen % 200 == 1)
+            vkBasalt::Logger::debug(
+                "evt t=" + std::to_string(event_return->type) +
+                " kc=" + std::to_string(event_return->xkey.keycode) +
+                " mx=" + std::to_string(event_return->xmotion.x_root) +
+                "," + std::to_string(event_return->xmotion.y_root));
+
         switch (event_return->type)
         {
         case KeyRelease:
@@ -166,9 +178,11 @@ extern "C"
             if (wasHeld)
             {
                 g_keymapAtOverlayOpen[kc >> 3] &= (char) ~(1 << (kc & 7)); // pass once
+                vkBasalt::Logger::debug("evt KeyRelease PASSTHROUGH kc=" + std::to_string(kc));
                 return;
             }
             neutralizeEvent(event_return);
+            vkBasalt::Logger::debug("evt KeyRelease NEUTRALIZED kc=" + std::to_string(kc));
             return;
         }
         case KeyPress:
