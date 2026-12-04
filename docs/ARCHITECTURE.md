@@ -114,7 +114,12 @@ input while the overlay is open (F-005 defect D3). The library is built with
 `gnu_symbol_visibility: 'hidden'`, so every interposition hook MUST carry
 `XHOOK_EXPORT` (`visibility("default")` in `src/x11_hook.cpp`) — an unexported hook
 compiles fine and self-binds for the layer's own calls but is invisible to the game
-(F-005 defect D4). Throttled per-hook call counters
+(F-005 defect D4). Blocking semantics (shared in `postProcessFetchedEvent`, called by
+every event hook): key presses are neutralized; KeyReleases of keys that were held at
+overlay-open pass through once so the game clears its key state (key-stuck prevention);
+`XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
+cameras stop while the overlay is open. The ImGui overlay enables
+`NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
 diagnosing whether the game's Xlib calls actually flow through the interpositions.
 

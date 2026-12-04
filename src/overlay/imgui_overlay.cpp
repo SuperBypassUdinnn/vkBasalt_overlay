@@ -115,6 +115,7 @@ namespace vkBasalt
         ImGuiIO& io = ImGui::GetIO();
         io.IniFilename = nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;  // Enable docking
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;  // Arrow/Enter navigation (F-005)
 
         std::string iniPath = ConfigSerializer::getBaseConfigDir() + "/imgui.ini";
 
@@ -525,6 +526,8 @@ namespace vkBasalt
         if (keyboard.enter) { io.AddKeyEvent(ImGuiKey_Enter, true); io.AddKeyEvent(ImGuiKey_Enter, false); }
         if (keyboard.left) { io.AddKeyEvent(ImGuiKey_LeftArrow, true); io.AddKeyEvent(ImGuiKey_LeftArrow, false); }
         if (keyboard.right) { io.AddKeyEvent(ImGuiKey_RightArrow, true); io.AddKeyEvent(ImGuiKey_RightArrow, false); }
+        if (keyboard.up) { io.AddKeyEvent(ImGuiKey_UpArrow, true); io.AddKeyEvent(ImGuiKey_UpArrow, false); }
+        if (keyboard.down) { io.AddKeyEvent(ImGuiKey_DownArrow, true); io.AddKeyEvent(ImGuiKey_DownArrow, false); }
         if (keyboard.home) { io.AddKeyEvent(ImGuiKey_Home, true); io.AddKeyEvent(ImGuiKey_Home, false); }
         if (keyboard.end) { io.AddKeyEvent(ImGuiKey_End, true); io.AddKeyEvent(ImGuiKey_End, false); }
 

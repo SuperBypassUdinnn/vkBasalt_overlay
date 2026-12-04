@@ -200,6 +200,25 @@ Definitive proof chain from LD_DEBUG inside the real Genshin process
 Lesson: interposition hooks are ABI surface — any library built with hidden visibility
 must explicitly export every interposing symbol.
 
+### Round 5 - post-export fixes (manual re-verification feedback)
+
+With hooks exported, blocking partially worked (cursor + arrows/enter blocked from the
+game). Remaining defects and fixes (this commit):
+
+- **Key-stuck (W)**: the key-stuck snapshot/drain logic only existed in the `XNextEvent`
+  hook, but this wine reads via `XWindowEvent`/`XIfEvent` — releases of keys held at
+  overlay-open were swallowed and wine kept "W down" after close. Fix: the blocking
+  semantics moved into a shared `postProcessFetchedEvent()` used by every event hook;
+  releases of pre-open-held keys now pass through ONCE while the overlay is open (the
+  fragile frame-count drain is gone).
+- **Camera still leaking**: the `XGetEventData` hook zeroed raw key/button details but
+  not `XI_RawMotion` — Wine Raw Input reads camera deltas from raw motion valuators.
+  Fix: valuators zeroed while blocking (ABI-stable offset struct, values array length
+  = mask_len*8).
+- **Overlay keyboard nav dead**: ImGui had no `NavEnableKeyboard` and `KeyboardState`
+  never captured Up/Down. Fix: nav enabled, Up/Down captured and fed as
+  `ImGuiKey_UpArrow/DownArrow` (Enter was already fed).
+
 ## 7. Fix Directions (for the follow-up PR)
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
