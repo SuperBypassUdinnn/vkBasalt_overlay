@@ -60,7 +60,10 @@ namespace vkBasalt
             }
         }
 
-        // Process scroll events via XI2 raw button events
+        // Process scroll events via XI2 raw button events.
+        // Bypass our own hooks: these events feed the overlay, and an active
+        // blocking state would otherwise zero them (see F-005 defect D2).
+        beginOverlayPolling();
         while (XPending(display) > 0)
         {
             XEvent ev;
@@ -78,6 +81,7 @@ namespace vkBasalt
                 XFreeEventData(display, &ev.xcookie);
             }
         }
+        endOverlayPolling();
 
         // Get pointer state
         Window focused, root, child;

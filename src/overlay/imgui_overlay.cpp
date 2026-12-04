@@ -177,7 +177,10 @@ namespace vkBasalt
 
     void ImGuiOverlay::toggle()
     {
+        static uint32_t toggleCount = 0;
         visible = !visible;
+        Logger::debug("toggle #" + std::to_string(++toggleCount) + " -> visible=" +
+                      (visible ? "true" : "false") + " (F-005 D1 instrumentation)");
         setInputBlocked(visible);
         
         // Control cursor visibility directly - hide game cursor when overlay opens

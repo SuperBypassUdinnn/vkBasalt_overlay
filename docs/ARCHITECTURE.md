@@ -98,6 +98,15 @@ separate static libraries to avoid symbol conflicts with X11 headers. Input deci
 variables. Pure Wayland sessions without X11 are unsupported (see README "Wayland
 Troubleshooting").
 
+**Self-polling bypass contract**: every overlay-side Xlib call that consumes events
+(`XNextEvent` drains, `XQueryKeymap`, `XQueryPointer`, `XGetEventData`) MUST be wrapped in
+`beginOverlayPolling()` / `endOverlayPolling()` (thread-local flag in `x11_hook.cpp`).
+Without the bypass, an active blocking state neutralizes the overlay's own events
+(keycode 0, zeroed raw detail, frozen pointer) — the overlay goes deaf to keyboard and
+mouse. Blocking itself is implemented by these in-process interpositions and therefore
+requires the layer to be **preloaded** (`LD_PRELOAD`); loaded only via the Vulkan loader
+(`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005).
+
 ## 7. Build & Packaging
 
 - Meson + Ninja; shaders compiled to SPIR-V by `glslangValidator` at build time

@@ -141,6 +141,30 @@ Manual session with `LD_PRELOAD=libvkbasalt-overlay.so` + `VKBASALT_LOG_LEVEL=de
 - After both fixes: re-run the manual protocol (A-E) and the headless harness; then
   decide whether Steam launch options need `LD_PRELOAD` documentation or a wrapper.
 
+### Fix status (this commit)
+
+- D2 fixed: the keyboard event drain (`keyboard_input_x11.cpp`) and the mouse event drain
+  (`mouse_input.cpp`) are now wrapped in `begin/endOverlayPolling` (the `XGetEventData`
+  call inside both drains is covered by the wrap; `XQueryPointer`/`XQueryKeymap` were
+  already wrapped).
+- D1 root cause = D2: with the drain bypassed, the instrumented headless run shows
+  exactly ONE edge and ONE toggle per `End` press, and blocking **stays active** (no
+  instant release):
+
+  ```
+  overlay key edge detected (F-005 D1 instrumentation)
+  toggle #1 -> visible=true (F-005 D1 instrumentation)
+  Input blocking requested
+  Input blocking active (hook-based; cursor hidden)
+  ```
+
+- Remaining manual step: re-run the Genshin A-E protocol with the rebuilt layer to
+  confirm end-to-end; decide whether to document `LD_PRELOAD` in the README launch
+  options or ship a wrapper (the hooks only interpose when preloaded - see section 2.2).
+- Harness note: `hooks_interposed (LD_DEBUG)` reads `no` even when preloaded because the
+  xcb host never calls Xlib and self-bindings are not logged; the behavioral log above is
+  the authoritative interposition evidence.
+
 ## 7. Fix Directions (for the follow-up PR)
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options

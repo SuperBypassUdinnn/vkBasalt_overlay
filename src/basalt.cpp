@@ -1183,6 +1183,7 @@ namespace vkBasalt
         // Toggle overlay on/off
         if (handleKeyPress(overlayKeySymbol, overlayPressed))
         {
+            Logger::debug("overlay key edge detected (F-005 D1 instrumentation)");
             LogicalDevice* pDevice = deviceMap[GetKey(queue)].get();
             if (pDevice->imguiOverlay)
             {
