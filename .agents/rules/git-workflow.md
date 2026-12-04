@@ -45,3 +45,30 @@ Issue (#N) -> Feature Log (F-XXX) -> Branch (feature/F-XXX-name)
   commit is created: **Standards** against `CODING_STANDARDS.md` + `.agents/rules/`,
   **Spec** against the plan, feature log, and issue. Blocking findings must be resolved.
 - Lightweight prose documentation (READMEs, notes, plans) is review-free.
+
+## 4. Release Lifecycle (`release/<tag>` Branches)
+
+Releases are cut from `release/<tag>` branches created from `master` — never by tagging
+`master` directly:
+
+```text
+VERSION bump on master (via PR)
+    -> git checkout -b release/<version> master && git push origin release/<version>
+    -> Release workflow (.github/workflows/release.yml):
+         validates branch == VERSION
+         -> release build + layer smoke checks
+         -> publishes GitHub Release v<version> with the binary tarball
+    -> merge/delete the release branch after the release is published
+```
+
+Rules:
+
+1. The version in the branch name must equal the `VERSION` file (`release/0.1.0` with
+   `VERSION=0.1.0`); a mismatch fails the workflow before anything is published.
+2. The published tag is `v<version>` (e.g. `v0.1.0`); release notes are generated from
+   merged PRs, so keep PR titles meaningful.
+3. Regular CI (verification + binary build on PRs/pushes to `master`) is unaffected;
+   release branches do not re-trigger it.
+4. When a release is cut, archive plans marked `Merged` into
+   `.planning/archive/<version>/` per the archiving trigger in `AGENTS.md`.
+

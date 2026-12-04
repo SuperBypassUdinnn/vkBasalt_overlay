@@ -285,6 +285,11 @@ This fork ships an agent/contributor governance contract and automated verificat
 - **CI** (`.github/workflows/ci.yml`, branch `master`): runs the verification pipeline and
   builds the release binary in an Arch Linux container, publishing
   `libvkbasalt-overlay.so` + the generated layer JSON as a build artifact.
+- **Releases** (`.github/workflows/release.yml`): cut from `release/<tag>` branches created
+  from `master`. Pushing `release/0.1.0` (with `VERSION=0.1.0`) builds the binary and
+  publishes the GitHub Release `v0.1.0` with `vkbasalt-overlay-<version>-linux64.tar.xz`
+  (containing `libvkbasalt-overlay.so` + `vkBasalt-overlay.json`). See
+  `.agents/rules/git-workflow.md` section 4.
 - **Feature tracking**: task-level execution logs live in `docs/backlog/features/`
   (`F-XXX-*.md`), linked to plans in `.planning/`.
 
