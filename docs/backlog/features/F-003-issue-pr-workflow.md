@@ -2,7 +2,7 @@
 
 - **Parent Plan**: [`.planning/01-architecture-mvp.md`](../../../.planning/01-architecture-mvp.md)
 - **Issue**: #1
-- **Status**: In Review
+- **Status**: Merged (PR #2)
 - **Author**: AI Agent / Developer
 
 ## 1. Problem Statement & Scope
