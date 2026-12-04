@@ -28,6 +28,8 @@ namespace vkBasalt
     static bool enterPressed = false;
     static bool leftPressed = false;
     static bool rightPressed = false;
+    static bool upPressed = false;
+    static bool downPressed = false;
     static bool homePressed = false;
     static bool endPressed = false;
 
@@ -173,6 +175,8 @@ namespace vkBasalt
         else if (keysym == XK_Return || keysym == XK_KP_Enter) enterPressed = true;
         else if (keysym == XK_Left) leftPressed = true;
         else if (keysym == XK_Right) rightPressed = true;
+        else if (keysym == XK_Up) upPressed = true;
+        else if (keysym == XK_Down) downPressed = true;
         else if (keysym == XK_Home) homePressed = true;
         else if (keysym == XK_End) endPressed = true;
         else
@@ -241,6 +245,8 @@ namespace vkBasalt
         state.enter = enterPressed;
         state.left = leftPressed;
         state.right = rightPressed;
+        state.up = upPressed;
+        state.down = downPressed;
         state.home = homePressed;
         state.end = endPressed;
 

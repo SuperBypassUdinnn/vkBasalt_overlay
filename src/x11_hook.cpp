@@ -32,6 +32,7 @@ static constexpr int XI_RawKeyPress     = 17;
 static constexpr int XI_RawKeyRelease   = 18;
 static constexpr int XI_RawButtonPress  = 15;
 static constexpr int XI_RawButtonRelease = 16;
+static constexpr int XI_RawMotion       = 13;
 
 // Forward declarations - no includes needed to avoid X11 macro pollution
 namespace vkBasalt {
@@ -85,10 +86,6 @@ namespace vkBasalt
 // "drain" cycle so the game can process them normally.
 static char g_keymapAtOverlayOpen[32] = {}; // Snapshot of held keys when overlay opened
 static bool g_overlayWasActive = false;      // Previous frame's overlay-active state
-static bool g_drainingReleases = false;      // True during post-close KeyRelease drain
-static int  g_drainFrameCount  = 0;          // Frames remaining in drain phase
-static constexpr int DRAIN_FRAMES = 4;       // How many XNextEvent calls to drain
-
 // --- Fase 2.3: Cursor position freeze ---
 // When the overlay is active, we return a frozen cursor position to the game so
 // the camera does not drift. The overlay itself gets the real position via the
@@ -124,7 +121,51 @@ void neutralizeEvent(XEvent* event)
 extern "C"
 {
 
-    // Hook XNextEvent — main event loop intercepted here.
+    // Shared post-processing for every fetched event (called by all event hooks).
+    // - On overlay open: snapshot the live keymap (keys held at open).
+    // - While blocking: presses are neutralized; KeyReleases of keys that were held
+    //   at open PASS THROUGH once, so the game clears its key state (no stuck keys,
+    //   F-005 issue 4). Everything else is neutralized.
+    // - No post-close drain needed: releases already flowed through while open.
+    static void postProcessFetchedEvent(Display* display, XEvent* event_return)
+    {
+        bool overlayNowActive = vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput();
+        if (overlayNowActive && !g_overlayWasActive)
+        {
+            if (!g_isOverlayPolling && real_XQueryKeymap)
+                real_XQueryKeymap(display, g_keymapAtOverlayOpen);
+        }
+        g_overlayWasActive = overlayNowActive;
+
+        if (g_isOverlayPolling || !overlayNowActive)
+            return;
+
+        switch (event_return->type)
+        {
+        case KeyRelease:
+        {
+            unsigned char kc = event_return->xkey.keycode;
+            bool wasHeld = (kc < 256) && (g_keymapAtOverlayOpen[kc >> 3] & (1 << (kc & 7)));
+            if (wasHeld)
+            {
+                g_keymapAtOverlayOpen[kc >> 3] &= (char) ~(1 << (kc & 7)); // pass once
+                return;
+            }
+            neutralizeEvent(event_return);
+            return;
+        }
+        case KeyPress:
+        case ButtonPress:
+        case ButtonRelease:
+        case MotionNotify:
+            neutralizeEvent(event_return);
+            return;
+        default:
+            return;
+        }
+    }
+
+    // Hook XNextEvent — one of the event-fetch entry points; see postProcessFetchedEvent.
     XHOOK_EXPORT int XNextEvent(Display* display, XEvent* event_return)
     {
         if (!real_XNextEvent)
@@ -132,58 +173,7 @@ extern "C"
 
         HOOK_TRACE("XNextEvent");
         int result = real_XNextEvent(display, event_return);
-
-        // Detect overlay open/close transitions for key-stuck and cursor-freeze state
-        bool overlayNowActive = vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput();
-        if (overlayNowActive && !g_overlayWasActive)
-        {
-            // Overlay just opened — snapshot live keymap so we can drain releases later
-            if (!g_isOverlayPolling && real_XQueryKeymap)
-                real_XQueryKeymap(display, g_keymapAtOverlayOpen);
-            g_drainingReleases = false;
-        }
-        else if (!overlayNowActive && g_overlayWasActive)
-        {
-            // Overlay just closed — begin drain phase
-            g_drainingReleases = true;
-            g_drainFrameCount  = DRAIN_FRAMES;
-        }
-        g_overlayWasActive = overlayNowActive;
-
-        // Tick down drain counter
-        if (g_drainingReleases)
-        {
-            if (g_drainFrameCount-- <= 0)
-                g_drainingReleases = false;
-        }
-
-        if (g_isOverlayPolling)
-            return result;
-
-        // --- Active blocking ---
-        if (overlayNowActive)
-        {
-            bool isInput = (event_return->type == KeyPress   || event_return->type == KeyRelease ||
-                            event_return->type == ButtonPress || event_return->type == ButtonRelease ||
-                            event_return->type == MotionNotify);
-            if (isInput)
-                neutralizeEvent(event_return);
-            return result;
-        }
-
-        // --- Post-close drain: let KeyRelease pass for keys that were held when overlay opened ---
-        if (g_drainingReleases && event_return->type == KeyRelease)
-        {
-            unsigned char kc = event_return->xkey.keycode;
-            bool wasHeld = (kc < 256) && (g_keymapAtOverlayOpen[kc >> 3] & (1 << (kc & 7)));
-            if (wasHeld)
-                return result; // Pass through: let the game receive this release
-
-            // Key wasn't held before overlay — neutralize it to avoid spurious events
-            neutralizeEvent(event_return);
-            return result;
-        }
-
+        postProcessFetchedEvent(display, event_return);
         return result;
     }
 
@@ -348,8 +338,8 @@ extern "C"
         if (cookie->evtype == XI_RawKeyPress    || cookie->evtype == XI_RawKeyRelease ||
             cookie->evtype == XI_RawButtonPress || cookie->evtype == XI_RawButtonRelease)
         {
-            // XIRawEvent: first field after the common cookie fields is 'int detail'
-            // at byte offset 40 (on 64-bit). Use a stable cast — layout matches ABI.
+            // XIRawEvent: 'detail' sits at byte offset 40 (on 64-bit); a stable
+            // cast - layout matches ABI.
             struct XIRawEventDetail { int type; unsigned serial; Bool send_event;
                                      void* display; int extension; int evtype;
                                      int deviceid; int sourceid; int detail; };
@@ -357,6 +347,26 @@ extern "C"
             {
                 auto* raw = static_cast<XIRawEventDetail*>(cookie->data);
                 raw->detail = 0;
+            }
+        }
+        else if (cookie->evtype == XI_RawMotion)
+        {
+            // Raw motion: zero the valuator values - relative-delta cameras
+            // (Wine Raw Input) read these. values[] is allocated by Xlib right
+            // after the XIRawEvent struct; mask_len covers the axis count.
+            struct XIRawEventFull { int type; unsigned long serial; Bool send_event;
+                                    void* display; int extension; int evtype;
+                                    int deviceid; int sourceid; int detail;
+                                    unsigned long time; int flags; int mask_len;
+                                    void* mask; double* values; };
+            if (cookie->data)
+            {
+                auto* raw = static_cast<XIRawEventFull*>(cookie->data);
+                if (raw->values && raw->mask_len > 0)
+                {
+                    for (int i = 0; i < raw->mask_len * 8; i++)
+                        raw->values[i] = 0.0;
+                }
             }
         }
 
@@ -398,18 +408,9 @@ extern "C"
     static XMaskEvent_ptr         real_XMaskEvent         = nullptr;
     static XCheckMaskEvent_ptr    real_XCheckMaskEvent    = nullptr;
 
-    static Bool filterFetchedEvent(Display* display, XEvent* event_return)
+    static void filterFetchedEvent(Display* display, XEvent* event_return)
     {
-        bool overlayNowActive = vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput();
-        if (g_isOverlayPolling || !overlayNowActive)
-            return false;
-
-        bool isInput = (event_return->type == KeyPress   || event_return->type == KeyRelease ||
-                        event_return->type == ButtonPress || event_return->type == ButtonRelease ||
-                        event_return->type == MotionNotify);
-        if (isInput)
-            neutralizeEvent(event_return);
-        return isInput;
+        postProcessFetchedEvent(display, event_return);
     }
 
     XHOOK_EXPORT Bool XIfEvent(Display* display, XEvent* event_return,

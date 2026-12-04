@@ -14,6 +14,8 @@ namespace vkBasalt
         bool enter = false;
         bool left = false;
         bool right = false;
+        bool up = false;
+        bool down = false;
         bool home = false;
         bool end = false;
     };
