@@ -103,7 +103,45 @@ Interpretation:
   itself) - recommended manual test: run the game via the `vkbasalt` wrapper with
   `VKBASALT_LOG_LEVEL=debug` and repeat the overlay/key injection.
 
-## 5. Fix Directions (for the follow-up PR)
+## 5. Manual Verification Results (Genshin via Steam, preloaded)
+
+Manual session with `LD_PRELOAD=libvkbasalt-overlay.so` + `VKBASALT_LOG_LEVEL=debug`
+(log snapshot: `~/.local/state/opencode-snapshot/vkbasalt-input-e2e/`):
+
+- **Hooks DO interpose when preloaded** - log shows the full engage sequence:
+  `Input blocking requested` -> `Game cursor hidden` -> `Input blocking active
+  (hook-based; cursor hidden)`. Session detection also fired:
+  `X11/XCB Vulkan surface detected with WAYLAND_DISPLAY set - session: XWayland`
+  (corrects the Win32 assumption in section 3: winevulkan surfaces reach the
+  `vkCreateXcbSurfaceKHR` intercept).
+- **But blocking self-releases instantly**: each single `End` press produces
+  `requested -> active -> released -> Cursor restored -> released (cursor shown)`
+  in immediate succession (3 cycles for 3 presses in the log). The overlay input
+  therefore reaches the game - user confirmed all input leaks while the overlay is
+  open (D1).
+- **Overlay keyboard navigation is dead** (D2): arrow/enter do not drive ImGui; they
+  reach the game. Code-verified cause: the overlay's own event drain
+  (`keyboard_input_x11.cpp:212` `XNextEvent(kbDisplay, &ev)` inside
+  `getKeyboardStateX11()`) is **not wrapped** in `beginOverlayPolling()/endOverlayPolling()`
+  (unlike `isKeyPressedX11`'s `XQueryKeymap` at lines 185-187), so when blocking is
+  active the layer neutralizes its own events (`neutralizeEvent` zeroes keycodes;
+  `XGetEventData` hook filters raw data).
+- Mouse: camera rotates while the visible cursor stays at screen center - consistent
+  with Wine's pointer warp plus the (released) freeze state; mouse leak follows from D1.
+
+## 6. Defects and Fix Plan (follow-up PR)
+
+- **D1 - blocking self-release**: one key press yields two toggle transitions. Pin down
+  with a counter/origin log inside `ImGuiOverlay::toggle()` and the `End` edge detector
+  (`basalt.cpp` `handleKeyPress` reads key state polled from the raw stream, whose flags
+  can be corrupted by the self-neutralized events - see D2).
+- **D2 - self-neutralization**: wrap every overlay-side Xlib call that consumes events
+  (`XNextEvent` drain at `keyboard_input_x11.cpp:212`, plus audit `XGetEventData`,
+  `XQueryPointer` call sites) in `beginOverlayPolling()/endOverlayPolling()`.
+- After both fixes: re-run the manual protocol (A-E) and the headless harness; then
+  decide whether Steam launch options need `LD_PRELOAD` documentation or a wrapper.
+
+## 7. Fix Directions (for the follow-up PR)
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
    become `ENABLE_VKBASALT=1 LD_PRELOAD=/usr/lib/libvkbasalt-overlay.so %command%`
