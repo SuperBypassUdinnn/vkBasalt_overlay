@@ -119,7 +119,12 @@ every event hook): key presses are neutralized; KeyReleases of keys that were he
 overlay-open pass through once so the game clears its key state (key-stuck prevention);
 `XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
 cameras stop while the overlay is open. The ImGui overlay enables
-`NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable. Throttled per-hook call counters
+`NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable.
+Pointer behavior while the overlay is open: `XWarpPointer` from the game is a no-op
+(the game re-centers the cursor every frame), `XQueryPointer` and core `MotionNotify`
+report the frozen overlay-open snapshot (relative-delta cameras stop), and raw
+key/button PRESSES are zeroed while their RELEASES pass through so the game's
+raw-input key state clears (key-stuck prevention). Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
 diagnosing whether the game's Xlib calls actually flow through the interpositions.
 

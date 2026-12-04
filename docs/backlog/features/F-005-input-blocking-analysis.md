@@ -219,6 +219,22 @@ game). Remaining defects and fixes (this commit):
   never captured Up/Down. Fix: nav enabled, Up/Down captured and fed as
   `ImGuiKey_UpArrow/DownArrow` (Enter was already fed).
 
+### Round 7 - camera path and cursor re-centering (manual re-verification feedback)
+
+Round-6 feedback: camera still leaks (cursor held at center), and held keys only
+cleared after re-pressing them. Root causes + fixes:
+
+- **Cursor held at center**: the game calls `XWarpPointer` every frame to re-center
+  the cursor. `XWarpPointer` is now hooked - a no-op while the overlay is open (also
+  makes the overlay's own mouse usable).
+- **Camera deltas via core `MotionNotify`**: `neutralizeEvent` kept positions (warp-loop
+  workaround), so consecutive motion events still produced deltas. Motion events are now
+  rewritten to the frozen overlay-open snapshot, and the snapshot is captured ONCE at
+  overlay-open (the `XQueryPointer` bypass no longer refreshes it).
+- **Raw-input key state (W stuck)**: zeroing ALL raw key events meant wine's raw-input
+  state never saw the release of a key held at overlay-open. Raw PRESSES are zeroed;
+  raw RELEASES pass through, matching the core-event pass-through semantics.
+
 ## 7. Fix Directions (for the follow-up PR)
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options

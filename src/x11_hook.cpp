@@ -112,9 +112,14 @@ void neutralizeEvent(XEvent* event)
     }
     else if (event->type == MotionNotify)
     {
-        // Keep position intact (avoids Wine cursor-warp loops),
-        // but clear button-state bits so no accidental drags fire
+        // Clear button-state bits and FREEZE the position to the
+        // overlay-open snapshot - relative-delta cameras would otherwise
+        // keep rotating from consecutive motion events (F-005 round 6).
         event->xmotion.state = 0;
+        event->xmotion.x_root = g_frozenRootX;
+        event->xmotion.y_root = g_frozenRootY;
+        event->xmotion.x = g_frozenWinX;
+        event->xmotion.y = g_frozenWinY;
     }
 }
 
@@ -134,6 +139,18 @@ extern "C"
         {
             if (!g_isOverlayPolling && real_XQueryKeymap)
                 real_XQueryKeymap(display, g_keymapAtOverlayOpen);
+            Window r, c;
+            int rx, ry, wx, wy;
+            unsigned int msk;
+            if (real_XQueryPointer &&
+                real_XQueryPointer(display, DefaultRootWindow(display),
+                                   &r, &c, &rx, &ry, &wx, &wy, &msk))
+            {
+                g_frozenRootX = rx;
+                g_frozenRootY = ry;
+                g_frozenWinX = wx;
+                g_frozenWinY = wy;
+            }
         }
         g_overlayWasActive = overlayNowActive;
 
@@ -219,16 +236,11 @@ extern "C"
                                          root_x_return, root_y_return, win_x_return, win_y_return,
                                          mask_return);
 
-        // Always let overlay's own polling through unmodified
+        // Always let overlay's own polling through unmodified. The freeze
+        // snapshot is captured once at overlay-open and stays fixed while the
+        // overlay is open, so the game sees a motionless pointer.
         if (g_isOverlayPolling)
-        {
-            // Snapshot current position for freeze — overlay reads real coords
-            if (root_x_return) g_frozenRootX = *root_x_return;
-            if (root_y_return) g_frozenRootY = *root_y_return;
-            if (win_x_return)  g_frozenWinX  = *win_x_return;
-            if (win_y_return)  g_frozenWinY  = *win_y_return;
             return result;
-        }
 
         if (!vkBasalt::isOverlayActive() || !vkBasalt::shouldBlockInput())
             return result;
@@ -335,8 +347,10 @@ extern "C"
         // XI2 raw events: zero the detail (button/key number).
         // The cookie->data layout begins with type+sendEvent+serial+display+extension+evtype+deviceid+sourceid+detail.
         // Offsetting to 'detail' via the struct is safe here because we only zero one int.
-        if (cookie->evtype == XI_RawKeyPress    || cookie->evtype == XI_RawKeyRelease ||
-            cookie->evtype == XI_RawButtonPress || cookie->evtype == XI_RawButtonRelease)
+        // Zero PRESSES only: releases pass through so the game's raw-input
+        // state clears when keys are let go while the overlay is open.
+        if ((cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawButtonPress) &&
+            cookie->evtype != XI_RawMotion)
         {
             // XIRawEvent: 'detail' sits at byte offset 40 (on 64-bit); a stable
             // cast - layout matches ABI.
@@ -371,6 +385,26 @@ extern "C"
         }
 
         return result;
+    }
+
+    // Hook XWarpPointer — the game warps the cursor to the window center every
+    // frame; while the overlay is open we no-op it so the overlay keeps a
+    // usable mouse position.
+    typedef int (*XWarpPointer_ptr)(Display*, Window, Window, int, int,
+                                    unsigned int, unsigned int, int, int);
+    static XWarpPointer_ptr real_XWarpPointer = nullptr;
+
+    XHOOK_EXPORT int XWarpPointer(Display* display, Window src_w, Window dest_w,
+                                  int src_x, int src_y, unsigned int src_width,
+                                  unsigned int src_height, int dest_x, int dest_y)
+    {
+        if (!real_XWarpPointer)
+            real_XWarpPointer = (XWarpPointer_ptr) dlsym(RTLD_NEXT, "XWarpPointer");
+        HOOK_TRACE("XWarpPointer");
+        if (!g_isOverlayPolling && vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput())
+            return 1; // Success - pointer stays where the user put it
+        return real_XWarpPointer(display, src_w, dest_w, src_x, src_y,
+                                 src_width, src_height, dest_x, dest_y);
     }
 
     // Hook XFreeEventData — passthrough; required to balance the hook above.
