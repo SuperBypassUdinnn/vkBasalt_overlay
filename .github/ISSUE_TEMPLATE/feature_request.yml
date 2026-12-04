@@ -1,0 +1,49 @@
+name: Feature Request
+description: Propose a new feature or behavior change for this fork
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Feature requests that are accepted become a plan in `.planning/` and a task-level
+        execution log in `docs/backlog/features/F-XXX-*.md`, implemented through a feature
+        branch and a pull request (see `.agents/rules/git-workflow.md`).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What are you trying to achieve, and what is missing or painful today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should happen, from the user's point of view (keys, config, HUD, behavior).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Effect pipeline
+        - Overlay GUI
+        - Input / session detection
+        - Config / per-app profiles
+        - Performance
+        - Build / packaging / CI
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: upstream
+    attributes:
+      label: Upstream check
+      options:
+        - label: This feature is not already available in the overlay GUI
+        - label: This is not a known upstream limitation listed in the README

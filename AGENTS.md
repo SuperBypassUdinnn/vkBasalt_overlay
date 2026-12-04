@@ -82,11 +82,12 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
 ## Git & Operational Constraints
 
 1. **Strictly No Uninstructed Commits/Pushes**: AI workers must never create Git commits, push branches, or open Pull Requests unless specifically commanded by the user in the current turn.
-2. **Mandatory Pre-Commit Code Review**: Before committing implementation changes (source code, scripts, hooks, tests, CI workflows, runtime configuration, behavior-changing rules/skills) or technical contract documents (`docs/decisions/**`, `docs/ARCHITECTURE.md`, `CODING_STANDARDS.md`, `docs/contracts/doc-contracts.json`, `AGENTS.md`), run the two-axis `code-review` check (**Standards** against `CODING_STANDARDS.md` and `.agents/rules/`; **Spec** against `.planning/`, `docs/backlog/features/`, or the originating issue), resolve every blocking finding, and verify `python3 scripts/verify_pipeline.py` passes. Lightweight prose documentation (READMEs, notes, plans) remains review-free.
-3. **Concise Plain-Text Commit Messages vs Rich Detailed PRs**:
+2. **Issue + Pull Request Workflow**: behavioral changes travel `issue (#N) -> feature log (F-XXX) -> branch (feature/F-XXX-name) -> PR -> CI green -> merge to master`; the branch is created BEFORE staging or committing. See `.agents/rules/git-workflow.md` for the full lifecycle, including issue status comments and branch-recovery steps.
+3. **Mandatory Pre-Commit Code Review**: Before committing implementation changes (source code, scripts, hooks, tests, CI workflows, runtime configuration, behavior-changing rules/skills) or technical contract documents (`docs/decisions/**`, `docs/ARCHITECTURE.md`, `CODING_STANDARDS.md`, `docs/contracts/doc-contracts.json`, `AGENTS.md`), run the two-axis `code-review` check (**Standards** against `CODING_STANDARDS.md` and `.agents/rules/`; **Spec** against `.planning/`, `docs/backlog/features/`, or the originating issue), resolve every blocking finding, and verify `python3 scripts/verify_pipeline.py` passes. Lightweight prose documentation (READMEs, notes, plans) remains review-free.
+4. **Concise Plain-Text Commit Messages vs Rich Detailed PRs**:
    - **Commit Messages**: Keep commit messages short, concise, and focused. Follow Conventional Commits (`<type>(<scope>): <subject>`) with an optional brief 1-3 line plain-text explanation of WHY. Never use Markdown formatting (no `#`, `**`, code fences) in commit messages.
    - **Pull Request Descriptions**: Place comprehensive breakdowns (problem context, architectural rationale, component updates, verification matrix) in the PR description where rich GitHub Flavored Markdown is supported.
-4. **Exclude Local Tooling from PRs & Commits**: Never include status, checkboxes, or verification logs for developer-side indexing tools (like `codegraph sync`) in commit messages or PR descriptions.
-5. **Language Policy**:
+5. **Exclude Local Tooling from PRs & Commits**: Never include status, checkboxes, or verification logs for developer-side indexing tools (like `codegraph sync`) in commit messages or PR descriptions.
+6. **Language Policy**:
    - All written code, repository artifacts, documentation, and agent task files must be authored in formal **technical English**.
    - Interactive chat dialogue adapts to the user's conversational preference.

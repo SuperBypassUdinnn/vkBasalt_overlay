@@ -36,12 +36,13 @@
     },
     {
       "id": "ci",
-      "name": "CI Quality Gate & Binary Build",
+      "name": "CI Quality Gate, Issue Templates & Binary Build",
       "codePaths": [
-        ".github/workflows/**"
+        ".github/**"
       ],
       "docPaths": [
         "AGENTS.md",
+        ".agents/rules/git-workflow.md",
         ".planning/01-architecture-mvp.md"
       ],
       "prohibitedStaleReferences": []

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Upstream overlay fork (Boux/vkBasalt_overlay)
+    url: https://github.com/Boux/vkBasalt_overlay/issues
+    about: Bugs present in the upstream overlay GUI (not caused by this fork's patches) may belong upstream.
+  - name: Original vkBasalt (DadSchoorse/vkBasalt)
+    url: https://github.com/DadSchoorse/vkBasalt/issues
+    about: Issues with the original post-processing layer without the overlay GUI.
