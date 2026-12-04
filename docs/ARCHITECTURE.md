@@ -105,7 +105,10 @@ Without the bypass, an active blocking state neutralizes the overlay's own event
 (keycode 0, zeroed raw detail, frozen pointer) — the overlay goes deaf to keyboard and
 mouse. Blocking itself is implemented by these in-process interpositions and therefore
 requires the layer to be **preloaded** (`LD_PRELOAD`); loaded only via the Vulkan loader
-(`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005).
+(`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005). The blocking gate
+is the `input_blocker` state (overlay visible + `overlayBlockInput` config) — NOT ImGui's
+`WantCapture*` flags, which only cover hover/text-focus and would leave the game receiving
+input while the overlay is open (F-005 defect D3).
 
 ## 7. Build & Packaging
 

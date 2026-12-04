@@ -320,16 +320,11 @@ namespace vkBasalt
 
     bool shouldBlockInput()
     {
-        // Check if ImGui wants to capture input
-        // This uses ImGui's built-in detection: WantCaptureMouse / WantCaptureKeyboard
-        for (const auto& [_, pLogicalDevice] : deviceMap)
-        {
-            if (pLogicalDevice && pLogicalDevice->imguiOverlay && pLogicalDevice->imguiOverlay->isVisible())
-            {
-                return pLogicalDevice->imguiOverlay->shouldBlockInput();
-            }
-        }
-        return false;
+        // Block while the overlay is visible and the user enabled overlayBlockInput
+        // (state tracked by input_blocker). ImGui's WantCapture* flags only cover
+        // hover/text-focus; gating on them let the game receive keyboard input
+        // while the overlay was open (F-005 defect D3).
+        return isInputBlocked();
     }
 
     // Returns the detected app executable name (for UI display and per-app config)

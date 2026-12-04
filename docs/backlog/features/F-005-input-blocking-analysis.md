@@ -158,12 +158,25 @@ Manual session with `LD_PRELOAD=libvkbasalt-overlay.so` + `VKBASALT_LOG_LEVEL=de
   Input blocking active (hook-based; cursor hidden)
   ```
 
-- Remaining manual step: re-run the Genshin A-E protocol with the rebuilt layer to
-  confirm end-to-end; decide whether to document `LD_PRELOAD` in the README launch
-  options or ship a wrapper (the hooks only interpose when preloaded - see section 2.2).
-- Harness note: `hooks_interposed (LD_DEBUG)` reads `no` even when preloaded because the
-  xcb host never calls Xlib and self-bindings are not logged; the behavioral log above is
-  the authoritative interposition evidence.
+### Re-verification round 2 (Genshin, preloaded, fixed D2 build)
+
+User report: **no change** - input still leaks while the overlay is open. New snapshot
+(`genshin-181359.log`) shows toggles are now clean (one edge per press, blocking engaged
+and persisted across 100+ log lines), so D1/D2 were real but NOT the whole story.
+
+- **D3 (found this round)**: the hooks' gate `shouldBlockInput()`
+  (`basalt.cpp`) returned `imguiOverlay->shouldBlockInput()` = ImGui's
+  `WantCaptureMouse || WantCaptureKeyboard` - hover/text-focus flags, NOT the blocking
+  state. With the overlay open but no ImGui hover and no focused text field, the gate is
+  false and every hook passes input through (keyboard always leaks; mouse leaks whenever
+  the cursor is not over an ImGui window - matches "camera rotates, cursor warps to
+  center").
+- **D3 fixed**: `shouldBlockInput()` now returns `isInputBlocked()` (the
+  `input_blocker` state set by `toggle(visible)` + `overlayBlockInput` config) - the
+  documented behavior "grabs all input when overlay is visible".
+- Journal evidence also confirmed the preload reaches the game: the only LD_PRELOAD
+  error is the 32-bit loader's `wrong ELF class` (expected); the 64-bit wine process
+  loaded the layer.
 
 ## 7. Fix Directions (for the follow-up PR)
 
