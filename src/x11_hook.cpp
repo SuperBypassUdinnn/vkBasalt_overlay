@@ -366,4 +366,106 @@ extern "C"
         real_XFreeEventData(display, cookie);
     }
 
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // Event-fetch family hooks (F-005 round 3).
+    //
+    // This wine build reads its event queue through XIfEvent (confirmed via
+    // LD_DEBUG=bindings in the real Genshin process: XIfEvent is bound, while
+    // XNextEvent/XQueryKeymap/XQueryPointer are never resolved by wine). Without
+    // these hooks the blocking state never sees the game's input.
+    //
+    // All of them share the XNextEvent post-processing: neutralize input events
+    // while the overlay is active (motion position frozen to the overlay-open
+    // snapshot so relative-delta cameras stop).
+
+    typedef Bool (*XIfEvent_ptr)(Display*, XEvent*, Bool (*)(Display*, XEvent*, XPointer), XPointer);
+    typedef Bool (*XCheckIfEvent_ptr)(Display*, XEvent*, Bool (*)(Display*, XEvent*, XPointer), XPointer);
+    typedef int  (*XWindowEvent_ptr)(Display*, Window, long, XEvent*);
+    typedef Bool (*XCheckWindowEvent_ptr)(Display*, Window, long, XEvent*);
+    typedef int  (*XMaskEvent_ptr)(Display*, long, XEvent*);
+    typedef Bool (*XCheckMaskEvent_ptr)(Display*, long, XEvent*);
+
+    static XIfEvent_ptr           real_XIfEvent           = nullptr;
+    static XCheckIfEvent_ptr      real_XCheckIfEvent      = nullptr;
+    static XWindowEvent_ptr       real_XWindowEvent       = nullptr;
+    static XCheckWindowEvent_ptr  real_XCheckWindowEvent  = nullptr;
+    static XMaskEvent_ptr         real_XMaskEvent         = nullptr;
+    static XCheckMaskEvent_ptr    real_XCheckMaskEvent    = nullptr;
+
+    static Bool filterFetchedEvent(Display* display, XEvent* event_return)
+    {
+        bool overlayNowActive = vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput();
+        if (g_isOverlayPolling || !overlayNowActive)
+            return false;
+
+        bool isInput = (event_return->type == KeyPress   || event_return->type == KeyRelease ||
+                        event_return->type == ButtonPress || event_return->type == ButtonRelease ||
+                        event_return->type == MotionNotify);
+        if (isInput)
+            neutralizeEvent(event_return);
+        return isInput;
+    }
+
+    Bool XIfEvent(Display* display, XEvent* event_return,
+                  Bool (*predicate)(Display*, XEvent*, XPointer), XPointer arg)
+    {
+        if (!real_XIfEvent)
+            real_XIfEvent = (XIfEvent_ptr) dlsym(RTLD_NEXT, "XIfEvent");
+        HOOK_TRACE("XIfEvent");
+        Bool result = real_XIfEvent(display, event_return, predicate, arg);
+        filterFetchedEvent(display, event_return);
+        return result;
+    }
+
+    Bool XCheckIfEvent(Display* display, XEvent* event_return,
+                       Bool (*predicate)(Display*, XEvent*, XPointer), XPointer arg)
+    {
+        if (!real_XCheckIfEvent)
+            real_XCheckIfEvent = (XCheckIfEvent_ptr) dlsym(RTLD_NEXT, "XCheckIfEvent");
+        HOOK_TRACE("XCheckIfEvent");
+        Bool result = real_XCheckIfEvent(display, event_return, predicate, arg);
+        filterFetchedEvent(display, event_return);
+        return result;
+    }
+
+    int XWindowEvent(Display* display, Window w, long event_mask, XEvent* event_return)
+    {
+        if (!real_XWindowEvent)
+            real_XWindowEvent = (XWindowEvent_ptr) dlsym(RTLD_NEXT, "XWindowEvent");
+        HOOK_TRACE("XWindowEvent");
+        int result = real_XWindowEvent(display, w, event_mask, event_return);
+        filterFetchedEvent(display, event_return);
+        return result;
+    }
+
+    Bool XCheckWindowEvent(Display* display, Window w, long event_mask, XEvent* event_return)
+    {
+        if (!real_XCheckWindowEvent)
+            real_XCheckWindowEvent = (XCheckWindowEvent_ptr) dlsym(RTLD_NEXT, "XCheckWindowEvent");
+        HOOK_TRACE("XCheckWindowEvent");
+        Bool result = real_XCheckWindowEvent(display, w, event_mask, event_return);
+        filterFetchedEvent(display, event_return);
+        return result;
+    }
+
+    int XMaskEvent(Display* display, long event_mask, XEvent* event_return)
+    {
+        if (!real_XMaskEvent)
+            real_XMaskEvent = (XMaskEvent_ptr) dlsym(RTLD_NEXT, "XMaskEvent");
+        HOOK_TRACE("XMaskEvent");
+        int result = real_XMaskEvent(display, event_mask, event_return);
+        filterFetchedEvent(display, event_return);
+        return result;
+    }
+
+    Bool XCheckMaskEvent(Display* display, long event_mask, XEvent* event_return)
+    {
+        if (!real_XCheckMaskEvent)
+            real_XCheckMaskEvent = (XCheckMaskEvent_ptr) dlsym(RTLD_NEXT, "XCheckMaskEvent");
+        HOOK_TRACE("XCheckMaskEvent");
+        Bool result = real_XCheckMaskEvent(display, event_mask, event_return);
+        filterFetchedEvent(display, event_return);
+        return result;
+    }
+
 } // extern "C"

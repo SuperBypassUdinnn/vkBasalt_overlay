@@ -47,6 +47,8 @@ Intercepted Vulkan functions and their responsibilities:
 | `vkGetSwapchainImagesKHR` | Return wrapped image views |
 | `vkQueuePresentKHR` | Main entry point: apply effects chain before presentation |
 | `vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR` | Session detection only; call is forwarded untouched |
+| `XNextEvent` / `XPeekEvent` / `XIfEvent` / `XCheckIfEvent` / `XWindowEvent` / `XCheckWindowEvent` / `XMaskEvent` / `XCheckMaskEvent` (Xlib interpositions) | Input blocking: neutralize game-visible events while the overlay is active. The event-fetch family (XIfEvent et al.) is required because this wine build reads its queue through `XIfEvent`, not `XNextEvent` (F-005 round 3). |
+| `XQueryKeymap` / `XQueryPointer` / `XGetEventData` | Fake key state / freeze pointer / zero XI2 raw details for the game |
 
 Surface creation interceptors record **which surface type the game actually created**
 (`SurfaceKind`) into `session_detector`. The first call wins; the environment
