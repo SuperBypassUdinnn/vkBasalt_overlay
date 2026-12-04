@@ -1,13 +1,60 @@
 #include "session_detector.hpp"
 
+#include "logger.hpp"
+
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 
 namespace vkBasalt
 {
+    // What surface did the game actually create? First surface wins.
+    static std::atomic<SurfaceKind> surfaceKind(SurfaceKind::None);
+
+    void setSurfaceKind(SurfaceKind kind)
+    {
+        SurfaceKind expected = SurfaceKind::None;
+        if (!surfaceKind.compare_exchange_strong(expected, kind))
+            return;
+
+        const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+        bool onWaylandHost = waylandDisplay && *waylandDisplay;
+
+        switch (kind)
+        {
+        case SurfaceKind::Xlib:
+        case SurfaceKind::Xcb:
+            if (onWaylandHost)
+                Logger::info("X11/XCB Vulkan surface detected with WAYLAND_DISPLAY set - session: XWayland");
+            else
+                Logger::info("X11/XCB Vulkan surface detected - session: X11");
+            break;
+        case SurfaceKind::Wayland:
+            Logger::info("Wayland Vulkan surface detected - session: Wayland native");
+            break;
+        default:
+            break;
+        }
+    }
+
+    SurfaceKind getSurfaceKind()
+    {
+        return surfaceKind.load();
+    }
+
     SessionType detectSessionType()
     {
-        // Check environment variables
+        // Surface evidence wins: it records what the game actually created
+        SurfaceKind kind = getSurfaceKind();
+        if (kind == SurfaceKind::Wayland)
+            return SessionType::Wayland;
+        if (kind == SurfaceKind::Xlib || kind == SurfaceKind::Xcb)
+        {
+            const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
+            return (waylandDisplay && *waylandDisplay) ? SessionType::XWayland : SessionType::X11;
+        }
+
+        // No surface yet: fall back to environment detection
         const char* sessionType = std::getenv("XDG_SESSION_TYPE");
         const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
         const char* x11Display = std::getenv("DISPLAY");

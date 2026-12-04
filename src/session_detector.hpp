@@ -22,4 +22,22 @@ namespace vkBasalt
     // Check if running under XWayland (has both Wayland and X11)
     bool isXWaylandSession();
 
+    // What surface did the game actually create? First surface wins.
+    // Surface evidence is authoritative: XWayland reports both WAYLAND_DISPLAY
+    // and DISPLAY in the environment even though the game uses X11 surfaces.
+    enum class SurfaceKind
+    {
+        None,       // No surface created yet
+        Wayland,    // vkCreateWaylandSurfaceKHR
+        Xlib,       // vkCreateXlibSurfaceKHR
+        Xcb         // vkCreateXcbSurfaceKHR
+    };
+
+    // Called from the surface creation interceptors in basalt.cpp.
+    // Locks the session type based on the surface the game created.
+    void setSurfaceKind(SurfaceKind kind);
+
+    // Returns the surface kind recorded so far (None before any surface creation)
+    SurfaceKind getSurfaceKind();
+
 } // namespace vkBasalt

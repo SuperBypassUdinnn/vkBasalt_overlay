@@ -1,6 +1,7 @@
 #include "mouse_input.hpp"
 #include "logger.hpp"
 #include "input_hook_control.hpp"
+#include "session_detector.hpp"
 
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
@@ -24,13 +25,9 @@ namespace vkBasalt
             const char* disVar = getenv("DISPLAY");
             if (!disVar || !*disVar)
             {
-                // Check if we're on Wayland
-                const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
-                const char* sessionType = getenv("XDG_SESSION_TYPE");
-                
+                // Check what we know about the session (surface evidence beats env)
                 static bool warningShown = false;
-                if (!warningShown && ((waylandDisplay && *waylandDisplay) || 
-                    (sessionType && !strcmp(sessionType, "wayland"))))
+                if (!warningShown && isWaylandSession())
                 {
                     Logger::warn("vkBasalt overlay: Mouse input requires X11 DISPLAY.");
                     Logger::warn("Running on Wayland without X11 - mouse input will not work.");

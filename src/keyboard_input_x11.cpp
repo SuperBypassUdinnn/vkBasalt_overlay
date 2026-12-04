@@ -1,4 +1,5 @@
 #include "keyboard_input_x11.hpp"
+#include "session_detector.hpp"
 #include "input_hook_control.hpp"
 
 #include "logger.hpp"
@@ -51,12 +52,8 @@ namespace vkBasalt
         const char* disVar = getenv("DISPLAY");
         if (!disVar || !*disVar)
         {
-            // Check if we're on Wayland
-            const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
-            const char* sessionType = getenv("XDG_SESSION_TYPE");
-            
-            if ((waylandDisplay && *waylandDisplay) || 
-                (sessionType && !strcmp(sessionType, "wayland")))
+            // Check what we know about the session (surface evidence beats env)
+            if (isWaylandSession())
             {
                 Logger::warn("vkBasalt overlay detected Wayland session without X11 DISPLAY.");
                 Logger::warn("Keyboard input will not work on pure Wayland.");
@@ -117,13 +114,9 @@ namespace vkBasalt
             if (!disVar || !std::strcmp(disVar, ""))
             {
                 usesX11 = 0;
-                
-                // Check if we're on Wayland and provide helpful message
-                const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
-                const char* sessionType = getenv("XDG_SESSION_TYPE");
-                
-                if ((waylandDisplay && *waylandDisplay) || 
-                    (sessionType && !std::strcmp(sessionType, "wayland")))
+
+                // Check what we know about the session (surface evidence beats env)
+                if (isWaylandSession())
                 {
                     Logger::warn("vkBasalt overlay: Running on Wayland without X11 support.");
                     Logger::warn("Hotkeys and overlay input will not work.");

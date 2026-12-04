@@ -16,6 +16,7 @@
 #include "util.hpp"
 #include "keyboard_input.hpp"
 #include "input_blocker.hpp"
+#include "session_detector.hpp"
 
 #include "logical_device.hpp"
 #include "logical_swapchain.hpp"
@@ -1529,6 +1530,85 @@ namespace vkBasalt
         }
         return VK_SUCCESS;
     }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // Surface creation interception — authoritative session detection (XWayland port)
+    //
+    // Wine and Proton create X11/XCB Vulkan surfaces even when WAYLAND_DISPLAY is
+    // set (XWayland). We record which surface creation call arrives first so the
+    // session type is locked to what the game actually uses.
+    //
+    // We only forward the call — no need to inspect pCreateInfo — so we avoid
+    // pulling in <X11/Xlib.h> / <xcb/xcb.h> / wayland-client.h (which conflict
+    // with the codebase via symbols like None/True/False). Forward-declare the
+    // Vulkan function pointer types directly.
+
+    typedef VkResult (VKAPI_PTR* CreateXlibSurfaceKHR_t)(
+        VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+    typedef VkResult (VKAPI_PTR* CreateXcbSurfaceKHR_t)(
+        VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+    typedef VkResult (VKAPI_PTR* CreateWaylandSurfaceKHR_t)(
+        VkInstance, const void*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateWaylandSurfaceKHR(
+        VkInstance                          instance,
+        const void*                         pCreateInfo,
+        const VkAllocationCallbacks*        pAllocator,
+        VkSurfaceKHR*                       pSurface)
+    {
+        setSurfaceKind(SurfaceKind::Wayland);
+
+        CreateWaylandSurfaceKHR_t nextFunc;
+        {
+            scoped_lock l(globalLock);
+            nextFunc = (CreateWaylandSurfaceKHR_t)
+                instanceDispatchMap[GetKey(instance)].GetInstanceProcAddr(
+                    instance, "vkCreateWaylandSurfaceKHR");
+        }
+        if (!nextFunc)
+            return VK_ERROR_EXTENSION_NOT_PRESENT;
+        return nextFunc(instance, pCreateInfo, pAllocator, pSurface);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateXlibSurfaceKHR(
+        VkInstance                          instance,
+        const void*                         pCreateInfo,
+        const VkAllocationCallbacks*        pAllocator,
+        VkSurfaceKHR*                       pSurface)
+    {
+        setSurfaceKind(SurfaceKind::Xlib);
+
+        CreateXlibSurfaceKHR_t nextFunc;
+        {
+            scoped_lock l(globalLock);
+            nextFunc = (CreateXlibSurfaceKHR_t)
+                instanceDispatchMap[GetKey(instance)].GetInstanceProcAddr(
+                    instance, "vkCreateXlibSurfaceKHR");
+        }
+        if (!nextFunc)
+            return VK_ERROR_EXTENSION_NOT_PRESENT;
+        return nextFunc(instance, pCreateInfo, pAllocator, pSurface);
+    }
+
+    VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateXcbSurfaceKHR(
+        VkInstance                          instance,
+        const void*                         pCreateInfo,
+        const VkAllocationCallbacks*        pAllocator,
+        VkSurfaceKHR*                       pSurface)
+    {
+        setSurfaceKind(SurfaceKind::Xcb);
+
+        CreateXcbSurfaceKHR_t nextFunc;
+        {
+            scoped_lock l(globalLock);
+            nextFunc = (CreateXcbSurfaceKHR_t)
+                instanceDispatchMap[GetKey(instance)].GetInstanceProcAddr(
+                    instance, "vkCreateXcbSurfaceKHR");
+        }
+        if (!nextFunc)
+            return VK_ERROR_EXTENSION_NOT_PRESENT;
+        return nextFunc(instance, pCreateInfo, pAllocator, pSurface);
+    }
 } // namespace vkBasalt
 
 extern "C"
@@ -1554,6 +1634,9 @@ extern "C"
     GETPROCADDR(EnumerateInstanceExtensionProperties); \
     GETPROCADDR(CreateInstance); \
     GETPROCADDR(DestroyInstance); \
+    GETPROCADDR(CreateWaylandSurfaceKHR); \
+    GETPROCADDR(CreateXlibSurfaceKHR); \
+    GETPROCADDR(CreateXcbSurfaceKHR); \
 \
     /* device chain functions we intercept*/ \
     if (!std::strcmp(pName, "vkGetDeviceProcAddr")) \
