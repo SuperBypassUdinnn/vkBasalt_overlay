@@ -161,13 +161,19 @@ extern "C"
         // while blocking is active (keys always, motion sampled).
         static std::atomic<uint64_t> s_evtSeen{0};
         uint64_t seen = ++s_evtSeen;
+        bool isGen = (event_return->type == 35); // GenericEvent (XI2 raw)
         bool isKeyEvt = (event_return->type == KeyPress || event_return->type == KeyRelease);
-        if (isKeyEvt || seen % 200 == 1)
+        if (isKeyEvt || seen % 300 == 1)
+        {
+            std::string extra;
+            if (isGen && event_return->xcookie.data)
+                extra = " rawdetail=" + std::to_string(
+                    static_cast<int*>(event_return->xcookie.data)[10]); // XIRawEvent.detail @48
             vkBasalt::Logger::debug(
                 "evt t=" + std::to_string(event_return->type) +
-                " kc=" + std::to_string(event_return->xkey.keycode) +
-                " mx=" + std::to_string(event_return->xmotion.x_root) +
-                "," + std::to_string(event_return->xmotion.y_root));
+                " ev=" + std::to_string(event_return->xcookie.evtype) +
+                " kc=" + std::to_string(event_return->xkey.keycode) + extra);
+        }
 
         switch (event_return->type)
         {

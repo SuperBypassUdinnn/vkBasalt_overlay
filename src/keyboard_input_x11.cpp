@@ -258,6 +258,8 @@ namespace vkBasalt
         enterPressed = false;
         leftPressed = false;
         rightPressed = false;
+        upPressed = false;
+        downPressed = false;
         homePressed = false;
         endPressed = false;
 
