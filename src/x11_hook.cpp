@@ -9,6 +9,12 @@
 // F-005 diagnostics: per-hook invocation counters (throttled log). They prove
 // whether the game's (wine's) Xlib calls actually flow through the interposed
 // hooks, or bypass them entirely.
+// Xlib hooks must be EXPORTED to interpose the game's calls: the library is
+// built with gnu_symbol_visibility='hidden', so every hook needs default
+// visibility (F-005 defect D4 - without this, wine binds libX11 directly and
+// blocking is inert).
+#define XHOOK_EXPORT __attribute__((visibility("default")))
+
 #define HOOK_TRACE(name)                                                                  \
     do                                                                                    \
     {                                                                                     \
@@ -119,7 +125,7 @@ extern "C"
 {
 
     // Hook XNextEvent — main event loop intercepted here.
-    int XNextEvent(Display* display, XEvent* event_return)
+    XHOOK_EXPORT int XNextEvent(Display* display, XEvent* event_return)
     {
         if (!real_XNextEvent)
             real_XNextEvent = (XNextEvent_ptr) dlsym(RTLD_NEXT, "XNextEvent");
@@ -182,7 +188,7 @@ extern "C"
     }
 
     // Hook XPeekEvent
-    int XPeekEvent(Display* display, XEvent* event_return)
+    XHOOK_EXPORT int XPeekEvent(Display* display, XEvent* event_return)
     {
         if (!real_XPeekEvent)
         {
@@ -211,7 +217,7 @@ extern "C"
     //   - Cursor position is frozen to the snapshot taken at overlay-open time
     //     so the camera does not drift while the user moves the mouse over the UI.
     // The overlay itself bypasses this via g_isOverlayPolling and gets real coords.
-    Bool XQueryPointer(Display* display, Window w, Window* root_return, Window* child_return,
+    XHOOK_EXPORT Bool XQueryPointer(Display* display, Window w, Window* root_return, Window* child_return,
                        int* root_x_return, int* root_y_return, int* win_x_return, int* win_y_return,
                        unsigned int* mask_return)
     {
@@ -251,7 +257,7 @@ extern "C"
     }
 
     // Hook XQueryKeymap - Wine/Proton polls keyboard state with this
-    int XQueryKeymap(Display* display, char keys_return[32])
+    XHOOK_EXPORT int XQueryKeymap(Display* display, char keys_return[32])
     {
         if (!real_XQueryKeymap)
         {
@@ -273,7 +279,7 @@ extern "C"
     }
 
     // Hook XGrabPointer - Prevent game from grabbing pointer when overlay is active
-    int XGrabPointer(Display* display, Window grab_window, Bool owner_events,
+    XHOOK_EXPORT int XGrabPointer(Display* display, Window grab_window, Bool owner_events,
                      unsigned int event_mask, int pointer_mode, int keyboard_mode,
                      Window confine_to, Cursor cursor, Time time)
     {
@@ -294,7 +300,7 @@ extern "C"
     }
 
     // Hook XGrabKeyboard - Prevent game from grabbing keyboard when overlay is active
-    int XGrabKeyboard(Display* display, Window grab_window, Bool owner_events,
+    XHOOK_EXPORT int XGrabKeyboard(Display* display, Window grab_window, Bool owner_events,
                       int pointer_mode, int keyboard_mode, Time time)
     {
         if (!real_XGrabKeyboard)
@@ -318,7 +324,7 @@ extern "C"
     //   XNextEvent → returns GenericEvent shell (no payload)
     //   XGetEventData → fetches XI2 raw event data (scroll, raw key, raw motion)
     // By zeroing the detail field here, the game receives a valid-but-empty event.
-    Bool XGetEventData(Display* display, XGenericEventCookie* cookie)
+    XHOOK_EXPORT Bool XGetEventData(Display* display, XGenericEventCookie* cookie)
     {
         if (!real_XGetEventData)
             real_XGetEventData = (XGetEventData_ptr) dlsym(RTLD_NEXT, "XGetEventData");
@@ -358,7 +364,7 @@ extern "C"
     }
 
     // Hook XFreeEventData — passthrough; required to balance the hook above.
-    void XFreeEventData(Display* display, XGenericEventCookie* cookie)
+    XHOOK_EXPORT void XFreeEventData(Display* display, XGenericEventCookie* cookie)
     {
         if (!real_XFreeEventData)
             real_XFreeEventData = (XFreeEventData_ptr) dlsym(RTLD_NEXT, "XFreeEventData");
@@ -406,7 +412,7 @@ extern "C"
         return isInput;
     }
 
-    Bool XIfEvent(Display* display, XEvent* event_return,
+    XHOOK_EXPORT Bool XIfEvent(Display* display, XEvent* event_return,
                   Bool (*predicate)(Display*, XEvent*, XPointer), XPointer arg)
     {
         if (!real_XIfEvent)
@@ -417,7 +423,7 @@ extern "C"
         return result;
     }
 
-    Bool XCheckIfEvent(Display* display, XEvent* event_return,
+    XHOOK_EXPORT Bool XCheckIfEvent(Display* display, XEvent* event_return,
                        Bool (*predicate)(Display*, XEvent*, XPointer), XPointer arg)
     {
         if (!real_XCheckIfEvent)
@@ -428,7 +434,7 @@ extern "C"
         return result;
     }
 
-    int XWindowEvent(Display* display, Window w, long event_mask, XEvent* event_return)
+    XHOOK_EXPORT int XWindowEvent(Display* display, Window w, long event_mask, XEvent* event_return)
     {
         if (!real_XWindowEvent)
             real_XWindowEvent = (XWindowEvent_ptr) dlsym(RTLD_NEXT, "XWindowEvent");
@@ -438,7 +444,7 @@ extern "C"
         return result;
     }
 
-    Bool XCheckWindowEvent(Display* display, Window w, long event_mask, XEvent* event_return)
+    XHOOK_EXPORT Bool XCheckWindowEvent(Display* display, Window w, long event_mask, XEvent* event_return)
     {
         if (!real_XCheckWindowEvent)
             real_XCheckWindowEvent = (XCheckWindowEvent_ptr) dlsym(RTLD_NEXT, "XCheckWindowEvent");
@@ -448,7 +454,7 @@ extern "C"
         return result;
     }
 
-    int XMaskEvent(Display* display, long event_mask, XEvent* event_return)
+    XHOOK_EXPORT int XMaskEvent(Display* display, long event_mask, XEvent* event_return)
     {
         if (!real_XMaskEvent)
             real_XMaskEvent = (XMaskEvent_ptr) dlsym(RTLD_NEXT, "XMaskEvent");
@@ -458,7 +464,7 @@ extern "C"
         return result;
     }
 
-    Bool XCheckMaskEvent(Display* display, long event_mask, XEvent* event_return)
+    XHOOK_EXPORT Bool XCheckMaskEvent(Display* display, long event_mask, XEvent* event_return)
     {
         if (!real_XCheckMaskEvent)
             real_XCheckMaskEvent = (XCheckMaskEvent_ptr) dlsym(RTLD_NEXT, "XCheckMaskEvent");

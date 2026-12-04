@@ -178,6 +178,28 @@ and persisted across 100+ log lines), so D1/D2 were real but NOT the whole story
   error is the 32-bit loader's `wrong ELF class` (expected); the 64-bit wine process
   loaded the layer.
 
+### Round 4 - D4 (final root cause): hooks were never exported
+
+Definitive proof chain from LD_DEBUG inside the real Genshin process
+(`/tmp/gameldbg.1271667`):
+
+- The layer IS preloaded into the 64-bit wine process (702 `libvkbasalt` bindings).
+- wine's `winex11.so` binds `XWindowEvent`/`XQueryPointer` to
+  `/usr/lib/pressure-vessel/overrides/lib/x86_64-linux-gnu/libX11.so.6` — NOT to our
+  layer, even though the layer was first in `LD_PRELOAD`.
+- Reason: `src/meson.build` sets `gnu_symbol_visibility: 'hidden'`, and none of the Xlib
+  hooks carried a visibility attribute — `nm -D` showed zero exported `X*` symbols. The
+  hooks only ever ran for the layer's own calls (same-DSO binding), which is why the
+  state machine worked in logs while the game's input was never blocked.
+
+**Fix**: `XHOOK_EXPORT` (`visibility("default")`) added to all 14 Xlib hooks;
+`nm -D` now exports `XNextEvent`, `XIfEvent`, `XWindowEvent`, `XCheckIfEvent`,
+`XCheckWindowEvent`, `XMaskEvent`, `XCheckMaskEvent`, `XQueryKeymap`, `XQueryPointer`,
+`XGetEventData`, `XPeekEvent`, `XGrabPointer`, `XGrabKeyboard`, `XFreeEventData`.
+
+Lesson: interposition hooks are ABI surface — any library built with hidden visibility
+must explicitly export every interposing symbol.
+
 ## 7. Fix Directions (for the follow-up PR)
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
