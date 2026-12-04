@@ -1,0 +1,84 @@
+name: Release Build & Publish
+
+on:
+  push:
+    branches:
+      - 'release/**'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm \
+            meson ninja glslang vulkan-headers vulkan-icd-loader \
+            libx11 libxi libxfixes spirv-headers python git
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version from branch
+        id: ver
+        run: |
+          branch_version="${GITHUB_REF_NAME#release/}"
+          file_version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${branch_version#v}" != "$file_version" ]; then
+            echo "Branch ${GITHUB_REF_NAME} does not match VERSION (${file_version})." >&2
+            echo "Cut releases as release/<version> with <version> equal to the VERSION file." >&2
+            exit 1
+          fi
+          echo "version=${file_version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${file_version}" >> "$GITHUB_OUTPUT"
+
+      - name: Documentation & backlog parity
+        run: python3 scripts/verify_pipeline.py --fast
+
+      - name: Configure (release)
+        run: meson setup --buildtype=release --prefix=/usr build-rel
+
+      - name: Compile
+        run: ninja -C build-rel
+
+      - name: Smoke-check layer binary
+        run: |
+          test -f build-rel/src/libvkbasalt-overlay.so
+          test -f build-rel/config/vkBasalt-overlay.json
+          python3 - <<'EOF'
+          import json, subprocess, sys
+          so = "build-rel/src/libvkbasalt-overlay.so"
+          out = subprocess.run(["nm", "-D", "--defined-only", so],
+                               capture_output=True, text=True).stdout
+          missing = [s for s in ("vkBasalt_GetInstanceProcAddr",
+                                 "vkBasalt_GetDeviceProcAddr") if s not in out]
+          if missing:
+              sys.exit(f"missing symbols: {missing}")
+          manifest = json.load(open("build-rel/config/vkBasalt-overlay.json"))
+          name = manifest.get("layer", {}).get("name", "")
+          assert name == "VK_LAYER_VKBASALT_OVERLAY_post_processing", name
+          print(f"layer OK: {name}")
+          EOF
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp build-rel/src/libvkbasalt-overlay.so dist/
+          cp build-rel/config/vkBasalt-overlay.json dist/
+          tar -cJf "dist/vkbasalt-overlay-${{ steps.ver.outputs.version }}-linux64.tar.xz" \
+            -C dist libvkbasalt-overlay.so vkBasalt-overlay.json
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: vkBasalt_overlay ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/vkbasalt-overlay-*.tar.xz
