@@ -124,7 +124,9 @@ Pointer behavior while the overlay is open: `XWarpPointer` from the game is a no
 (the game re-centers the cursor every frame), `XQueryPointer` and core `MotionNotify`
 report the frozen overlay-open snapshot (relative-delta cameras stop), and raw
 key/button PRESSES are zeroed while their RELEASES pass through so the game's
-raw-input key state clears (key-stuck prevention). Throttled per-hook call counters
+raw-input key state clears (key-stuck prevention). While blocking is active every
+fetched key event is traced to the log (type, keycode, pass-through vs neutralized)
+for diagnosis. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
 diagnosing whether the game's Xlib calls actually flow through the interpositions.
 
