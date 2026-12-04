@@ -1,8 +1,43 @@
-## Fork Notice
+## About This Fork
 
-This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental ImGui overlay for in-game effect configuration. Most of this fork was written with vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev. I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it for me.
+This repository is a fork of [Boux/vkBasalt_overlay](https://github.com/Boux/vkBasalt_overlay),
+which is itself a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an
+experimental ImGui overlay for in-game effect configuration. Upstream chain:
 
-If you want to request features, feel free to do so, it's still pretty incomplete, and kind of buggy, it may or may not crash or freeze some games. Adding one of those CRT-Guest shaders to a game that already caps-out your GPU to 100% WILL freeze your game and you WILL need to switch to a different TTY to kill the process. Just a heads-up.
+```
+DadSchoorse/vkBasalt  ->  Boux/vkBasalt_overlay  ->  this fork
+```
+
+### Changes carried by this fork (on top of Boux/vkBasalt_overlay)
+
+- **Authoritative XWayland session detection** - the layer intercepts
+  `vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR` and locks
+  the session type to the surface the game actually created, instead of trusting
+  `WAYLAND_DISPLAY` / `XDG_SESSION_TYPE`. Wine and Proton create X11 Vulkan surfaces even
+  when `WAYLAND_DISPLAY` is set, so env-only detection misreports XWayland. The input
+  backends (`keyboard_input_x11.cpp`, `mouse_input.cpp`) consult `session_detector` instead
+  of raw environment checks. See `docs/ARCHITECTURE.md` and feature log
+  [F-002](docs/backlog/features/F-002-xwayland-session-detection.md).
+- **Per-application configuration profiles** - `~/.config/vkBasalt-overlay/app_configs.json`
+  maps executables to saved configs (`configs/<name>.conf`), resolved by process name.
+- **Repository governance & CI** - `AGENTS.md` / `CODING_STANDARDS.md` / `.agents/` rules, a
+  verification pipeline (`scripts/verify_pipeline.py`), pre-commit hooks, and a CI workflow
+  on `master` that runs the pipeline and publishes the built `libvkbasalt-overlay.so` as a
+  build artifact.
+
+### Upstream fork notice (Boux)
+
+> This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental
+> ImGui overlay for in-game effect configuration. Most of this fork was written with
+> vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev.
+> I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level
+> stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it
+> for me.
+>
+> If you want to request features, feel free to do so, it's still pretty incomplete, and
+> kind of buggy, it may or may not crash or freeze some games. Adding one of those CRT-Guest
+> shaders to a game that already caps-out your GPU to 100% WILL freeze your game and you
+> WILL need to switch to a different TTY to kill the process. Just a heads-up.
 
 ---
 
@@ -54,9 +89,12 @@ Try downloading shaders from these sources
 
 - Effect injection without affecting game UI/HUD
 - Native wayland support (for `PROTON_ENABLE_WAYLAND=1` and just native linux games under wayland)
-- Per-game profiles instead of just have one global default config
 - Fixing input grabbing to prevent click-throughs when the overlay is visible
 - Reshade preset importation
+
+> Per-game profiles are now implemented in this fork via
+> `~/.config/vkBasalt-overlay/app_configs.json` (see
+> [Changes carried by this fork](#changes-carried-by-this-fork-on-top-of-bouxvkbasalt_overlay)).
 
 ## Installation
 
@@ -71,6 +109,9 @@ yay -S vkbasalt-overlay-git
 **From source**
 
 ```bash
+# This fork
+git clone https://github.com/fadhlur-alaudin86/vkBasalt_overlay.git
+# ... or upstream overlay fork
 git clone https://github.com/Boux/vkBasalt_overlay.git
 cd vkBasalt_overlay
 meson setup --buildtype=release --prefix=/usr build-release
@@ -164,6 +205,14 @@ Save named configurations through the overlay GUI. They are stored in `~/.config
 
 vkBasalt Overlay requires X11 for input handling (keyboard and mouse). The overlay will detect your session type and provide helpful warnings.
 
+This fork detects the session authoritatively from the Vulkan surface the game creates
+(`vkCreateWaylandSurfaceKHR` vs `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR`), falling
+back to environment variables only before any surface exists. Environment-based detection
+alone misreports XWayland because Wine and Proton create X11 surfaces even when
+`WAYLAND_DISPLAY` is set. Note that Proton games usually create Win32 surfaces via
+winevulkan, in which case the environment fallback applies (and correctly classifies
+XWayland when `WAYLAND_DISPLAY` and `DISPLAY` are both set).
+
 **What works:**
 
 - ✅ Pure X11 sessions
@@ -216,8 +265,32 @@ The overlay will log your session type on startup:
 
 Full native Wayland support is planned but requires significant work (~7-10 weeks). The current implementation prioritizes stability and compatibility with the existing X11/XWayland ecosystem.
 
+## Development & Governance
+
+This fork ships an agent/contributor governance contract and automated verification:
+
+- **Governance**: `AGENTS.md` (canonical contract; `CLAUDE.md` is a symlink to it),
+  `CODING_STANDARDS.md` (judgement calls for the C++/Vulkan layer), `.agents/rules/`
+  and `.agents/skills/` (project-local rules and workflows), `.planning/` (roadmap),
+  `docs/ARCHITECTURE.md` (layer architecture and contracts).
+- **Verification pipeline**:
+  ```bash
+  python3 scripts/verify_pipeline.py --fast   # doc drift + backlog parity
+  python3 scripts/verify_pipeline.py          # + release build & layer smoke checks
+  python3 scripts/sync_backlog_status.py --check
+  python3 scripts/doc_drift_check.py --check
+  ```
+- **Pre-commit hook**: `bash scripts/install_git_hooks.sh` (sets `core.hooksPath .githooks`)
+  runs the fast pipeline before every commit.
+- **CI** (`.github/workflows/ci.yml`, branch `master`): runs the verification pipeline and
+  builds the release binary in an Arch Linux container, publishing
+  `libvkbasalt-overlay.so` + the generated layer JSON as a build artifact.
+- **Feature tracking**: task-level execution logs live in `docs/backlog/features/`
+  (`F-XXX-*.md`), linked to plans in `.planning/`.
+
 ## Credits
 
 - Original vkBasalt by [@DadSchoorse](https://github.com/DadSchoorse)
+- ImGui overlay fork by [@Boux](https://github.com/Boux)
 - ReShade shader compiler by [@crosire](https://github.com/crosire)
 - ImGui by [@ocornut](https://github.com/ocornut)

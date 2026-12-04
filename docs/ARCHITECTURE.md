@@ -1,0 +1,119 @@
+# vkBasalt_overlay Architecture & System Design
+
+## 1. Overview
+
+vkBasalt_overlay is a **Vulkan implicit layer** (shared library loaded by the Vulkan loader)
+that intercepts Vulkan API calls to apply post-processing effects to game graphics, plus an
+in-game ImGui overlay for real-time effect configuration. There is no server, database, or
+network surface; the "runtime" is the host application (a game) inside the Vulkan driver stack.
+
+- **Mode**: `standalone`
+- **Active Stacks**: `cpp` (C11 / C++20, Meson + Ninja)
+- **Upstream chain**: [DadSchoorse/vkBasalt](https://github.com/DadSchoorse/vkBasalt)
+  -> [Boux/vkBasalt_overlay](https://github.com/Boux/vkBasalt_overlay) -> this fork
+
+## 2. High-Level Component Topology
+
+```text
+[ Game (DXVK / native Vulkan) ]
+        |  vkCreateInstance / vkCreateDevice / vkCreateSwapchainKHR / vkQueuePresentKHR
+        v
+[ Layer entry points (src/basalt.cpp) ]
+        |  dispatch tables per instance/device (vkdispatch.hpp)
+        v
++--------------------+     +--------------------------+     +----------------------+
+| EffectRegistry     | <-- | ImGui Overlay            | --> | Session Detector     |
+| (single source of  |     | (src/overlay/, End key)  |     | (src/session_detector|
+|  truth for params) |     +--------------------------+     |  + surface intercept)|
++---------+----------+                                      +----------+-----------+
+          |                                                            |
+          v                                                            v
+[ Effect pipeline (src/effects/) ]                          [ Input backends (X11) ]
+  CAS/FXAA/SMAA/Deband/LUT/ReShade FX                        keyboard_input_x11, mouse_input
+          |
+          v
+[ Fake swapchain images -> presented frame ]
+```
+
+## 3. Layer Contract (src/basalt.cpp)
+
+Intercepted Vulkan functions and their responsibilities:
+
+| Function | Responsibility |
+| :--- | :--- |
+| `vkCreateInstance` / `vkDestroyInstance` | Layer bootstrap, instance dispatch tables |
+| `vkCreateDevice` / `vkDestroyDevice` | `LogicalDevice` setup, overlay/input lifecycle |
+| `vkCreateSwapchainKHR` / `vkDestroySwapchainKHR` | Create intermediate "fake" images for effect processing |
+| `vkGetSwapchainImagesKHR` | Return wrapped image views |
+| `vkQueuePresentKHR` | Main entry point: apply effects chain before presentation |
+| `vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR` | Session detection only; call is forwarded untouched |
+
+Surface creation interceptors record **which surface type the game actually created**
+(`SurfaceKind`) into `session_detector`. The first call wins; the environment
+(`WAYLAND_DISPLAY` / `DISPLAY` / `XDG_SESSION_TYPE`) is only a fallback used before any
+surface exists. Rationale: Wine/Proton create X11 surfaces even when `WAYLAND_DISPLAY` is
+set (XWayland), so env-only detection misreports the session.
+
+## 4. EffectRegistry — Single Source of Truth (CRITICAL)
+
+`EffectRegistry` (`src/effects/effect_registry.hpp`) is the **only** authoritative source of
+effect parameter values at runtime.
+
+```
+Config file --(parsed ONCE at startup)--> EffectRegistry <---> UI (reads/writes in place)
+                                               |
+                                               v
+                                    Effects read from Registry
+                                               |
+                                               v
+                                          Rendering
+```
+
+Rules that must never be violated:
+
+1. Config is parsed once at startup; afterwards the config file is NOT the source of truth.
+2. The UI reads/writes `EffectRegistry` directly; no intermediate copies.
+3. Effects read parameter values from `EffectRegistry->getParameter()`, never from `pConfig`.
+4. Never sync Registry -> Config overrides for rendering.
+5. Saving serializes values FROM `EffectRegistry` to the config file.
+
+ReShade effects use specialization constants and read spec values from the registry
+(`FloatParam`, `FloatVecParam` with `componentCount`, etc. — see `src/effects/params/`).
+
+## 5. Key Structures
+
+| Structure | File | Role |
+| :--- | :--- | :--- |
+| `LogicalDevice` | `src/logical_device.hpp` | Wraps `VkDevice` with dispatch tables and queue info |
+| `LogicalSwapchain` | `src/logical_swapchain.hpp` | Per-swapchain effect state, command buffers, semaphores |
+| `EffectRegistry` / `EffectConfig` | `src/effects/` | Authoritative effect + parameter storage |
+| `Effect` (base) | `src/effects/effect.hpp` | `applyEffect(imageIndex, commandBuffer)` + `updateEffect()` |
+| `SessionType` / `SurfaceKind` | `src/session_detector.hpp` | Authoritative session detection for input backends |
+
+## 6. Input Handling
+
+X11-based keyboard/mouse input (`keyboard_input_x11.cpp`, `mouse_input.cpp`) is compiled as
+separate static libraries to avoid symbol conflicts with X11 headers. Input decisions consult
+`session_detector` (`isWaylandSession()` / `isXWaylandSession()`) instead of raw environment
+variables. Pure Wayland sessions without X11 are unsupported (see README "Wayland
+Troubleshooting").
+
+## 7. Build & Packaging
+
+- Meson + Ninja; shaders compiled to SPIR-V by `glslangValidator` at build time
+  (`src/shader/meson.build`) and embedded as C headers.
+- Dependencies: `glslang`, Vulkan headers, SPIR-V headers, `libx11`, `libxi`, `libxfixes`.
+- Outputs: `libvkbasalt-overlay.so` (library) and `vkBasalt-overlay.json` (implicit layer
+  manifest, generated by `config/`). Names deliberately differ from upstream vkBasalt
+  (`libvkbasalt.so` / `vkBasalt.json`) to avoid file conflicts while sharing the
+  `ENABLE_VKBASALT` enable variable (gamescope filters known layer env vars).
+
+## 8. Cross-Cutting Invariants
+
+1. **Thread safety**: the global mutex `globalLock` protects all handle maps
+   (`instanceDispatchMap`, `deviceMap`, `swapchainMap`).
+2. **Memory management**: `std::shared_ptr` for `LogicalDevice` / `LogicalSwapchain`.
+3. **Format handling**: always consider SRGB vs UNORM variants (`src/format.cpp`).
+4. **Logging**: use `Logger::debug/info/warn/err`; never `std::cerr` directly.
+5. **Error containment**: a failed effect must degrade to an error entry in the overlay
+   debug window, never terminate the host game.

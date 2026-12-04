@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": 1,
+  "description": "Mapping between code modules and the documentation that governs them for drift detection.",
+  "contracts": [
+    {
+      "id": "architecture",
+      "name": "Layer Architecture & Domain Boundaries",
+      "codePaths": [
+        "src/**",
+        "meson.build",
+        "src/meson.build"
+      ],
+      "docPaths": [
+        "docs/ARCHITECTURE.md",
+        "README.md"
+      ],
+      "prohibitedStaleReferences": [
+        "docs/api",
+        "docs/DATABASE_SCHEMA.md"
+      ]
+    },
+    {
+      "id": "automation",
+      "name": "Automation & Agent Governance",
+      "codePaths": [
+        "scripts/**",
+        ".githooks/**"
+      ],
+      "docPaths": [
+        "AGENTS.md"
+      ],
+      "prohibitedStaleReferences": [
+        "docs/api"
+      ]
+    },
+    {
+      "id": "ci",
+      "name": "CI Quality Gate & Binary Build",
+      "codePaths": [
+        ".github/workflows/**"
+      ],
+      "docPaths": [
+        "AGENTS.md",
+        ".planning/01-architecture-mvp.md"
+      ],
+      "prohibitedStaleReferences": []
+    }
+  ]
+}
