@@ -140,6 +140,9 @@ to ImGui. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
 diagnosing whether the game's Xlib calls actually flow through the interpositions,
 together with the overlay-visible (`vis`) and blocking (`blk`) states at fetch time.
+The XWayland E2E harness (`scripts/e2e/e2e_xwayland_blocking.sh`) runs `vkcube --use_xlib`
+as the host with a key-event logger on the real display, measuring the post-blocking
+stream the way the game would receive it.
 
 ## 7. Build & Packaging
 

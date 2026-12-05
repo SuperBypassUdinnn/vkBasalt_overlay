@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# e2e_xwayland_blocking.sh - E2E on the REAL XWayland session (F-005 round 11).
+#
+# Host: vkcube --use_xlib (a Vulkan app with Xlib input, like the game) with
+# the layer preloaded. A LD_PRELOAD logger records every key event vkcube's
+# XNextEvent receives. While the overlay is open (End), injected keys that
+# reach vkcube = leak; only kc=255 events = blocking works.
+#
+# The vkcube window is activated and receives injected keys for ~12 seconds.
+# Do not type during the run.
+#
+# Usage: scripts/e2e/e2e_xwayland_blocking.sh [layer.so]
+set -u
+LAYER="${1:-/usr/lib/libvkbasalt-overlay.so}"
+[ -f "$LAYER" ] || { echo "layer not found: $LAYER"; exit 1; }
+[ -n "${DISPLAY:-}" ] || { echo "DISPLAY not set"; exit 1; }
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+OUT="$ROOT/scripts/e2e/out-xwayland"
+mkdir -p "$OUT"
+command -v xdotool >/dev/null && command -v vkcube >/dev/null && command -v gcc >/dev/null \
+  || { echo "missing tools: xdotool, vkcube, gcc"; exit 1; }
+
+gcc -shared -fPIC -o "$OUT/keylogger.so" "$ROOT/scripts/e2e/xnextevent_logger.c" -ldl \
+  || { echo "keylogger build failed"; exit 1; }
+
+LOG="$OUT/run"
+mkdir -p "$LOG"; : > "$LOG/key.log"; : > "$LOG/vkbasalt.log"
+export KEYLOG="$LOG/key.log"
+
+env DISPLAY="$DISPLAY" ENABLE_VKBASALT=1 VKBASALT_LOG_LEVEL=debug \
+    VKBASALT_LOG_FILE="$LOG/vkbasalt.log" \
+    LD_PRELOAD="$LAYER:$OUT/keylogger.so" \
+    vkcube --use_xlib >"$LOG/vkcube.log" 2>&1 &
+HOST=$!
+sleep 4
+
+# Focus the vkcube window so injected keys are delivered to it
+WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --class vkcube | head -1)
+[ -n "$WID" ] && DISPLAY="$DISPLAY" xdotool windowactivate --sync "$WID" 2>/dev/null
+sleep 0.5
+
+mark() { echo "$(date +%s.%N) $1" >> "$LOG/key.log"; }
+echo "[*] overlay open + keys (~8s, jangan ketik apa pun)"
+mark blocking-on
+DISPLAY="$DISPLAY" xdotool key End; sleep 1.5
+for _ in 1 2 3; do
+  DISPLAY="$DISPLAY" xdotool keydown w; sleep 0.2; DISPLAY="$DISPLAY" xdotool keyup w; sleep 0.3
+  DISPLAY="$DISPLAY" xdotool key Down; sleep 0.2
+done
+mark blocking-off
+DISPLAY="$DISPLAY" xdotool key End; sleep 1
+mark after-close
+DISPLAY="$DISPLAY" xdotool keydown w; sleep 0.2; DISPLAY="$DISPLAY" xdotool keyup w
+sleep 0.5
+kill "$HOST" 2>/dev/null; sleep 0.5; kill -9 "$HOST" 2>/dev/null
+
+echo "--- results ($mode) ---"
+echo "keys received while blocking-on : $(awk '/MARKER blocking-on/,/MARKER blocking-off/' "$LOG/key.log" | grep -c 'KEY ')"
+echo "keys received after close       : $(awk '/MARKER after-close/,0' "$LOG/key.log" | grep -c 'KEY ')"
+echo "overlay toggles (layer log)     : $(grep -c 'toggle #' "$LOG/vkbasalt.log")"
+echo "blocking state flips            : yes=$(grep -c 'blocking=yes' "$LOG/vkbasalt.log") no=$(grep -c 'blocking=no' "$LOG/vkbasalt.log")"
+echo "artifacts: $LOG/"
