@@ -47,7 +47,7 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
 
 ## Verification Defaults
 
-- Automated Pipeline Gate: `python3 scripts/verify_pipeline.py --fast` (fast iterations) or `python3 scripts/verify_pipeline.py` (full pre-PR)
+- Automated Pipeline Gate: `python3 scripts/verify_pipeline.py --fast` (fast iterations; drift + parity + cppcheck dead-code gates, non-blocking) or `python3 scripts/verify_pipeline.py` (full pre-PR; adds the release build, layer smoke checks, and blocking dead-code findings)
 - Backlog Parity Gate: `python3 scripts/sync_backlog_status.py --check`
 - Documentation Drift Gate: `python3 scripts/doc_drift_check.py --check`
 - Input-Blocking E2E: `scripts/e2e/e2e_xwayland_blocking.sh <layer.so>` (XWayland, vkcube --use_xlib host + key logger — reflects the game's input path; verifies focus (window by PID — vkcube sets no WM_CLASS), holds the End toggle long enough for the keymap-poll detector, and traces motion coordinates post-freeze (camera-leak diagnosis); replaces the Xvfb harness, issue #6; results in F-005). `scripts/e2e/ge_shell_probe.c` dumps the XI2 GenericEvent shell vs the XGetEventData copy on the live XWayland display (round-18 wire-body diagnosis). The overlay cursor is fed from the game-connection raw motion events (round 19c)

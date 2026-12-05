@@ -70,6 +70,58 @@ def check_backlog_parity() -> None:
         print("[WARN] scripts/sync_backlog_status.py not found. Skipping backlog parity gate.")
 
 
+def find_compile_commands() -> Path | None:
+    for candidate in (BUILD_DIR, Path("build-xwayland"), Path("build-release")):
+        db = candidate / "compile_commands.json"
+        if db.exists():
+            return db
+    return None
+
+
+def check_dead_code(fast: bool) -> None:
+    """C/C++ dead-code gate (scaffolding): cppcheck via compile_commands.
+
+    Fast mode reports findings as warnings and never blocks; full mode blocks.
+    Findings are counted from cppcheck's [file:line] output lines so the exit
+    code stays independent of --error-exitcode semantics.
+    """
+    global failures
+
+    cppcheck = shutil.which("cppcheck")
+    if not cppcheck:
+        print("[WARN] cppcheck not found. Skipping dead-code gate (install cppcheck).")
+        return
+
+    db = find_compile_commands()
+    if not db:
+        print("[WARN] No compile_commands.json found. Skipping dead-code gate.")
+        return
+
+    print(f"[*] Running cppcheck dead-code gate ({db})...", flush=True)
+    res = subprocess.run(
+        [cppcheck, f"--project={db}", "--enable=warning,style,unusedFunction",
+         "--inline-suppr", "--quiet"],
+        check=False, text=True, capture_output=True,
+    )
+    output = (res.stdout or "") + (res.stderr or "")
+    findings = [ln for ln in output.splitlines() if ln.startswith("[") and ": note:" not in ln]
+
+    if not findings:
+        print("[PASS] cppcheck dead-code gate (no findings)")
+        return
+
+    for line in findings[:40]:
+        print(f"    {line}", file=sys.stderr)
+    if len(findings) > 40:
+        print(f"    ... and {len(findings) - 40} more", file=sys.stderr)
+
+    if fast:
+        print(f"[WARN] cppcheck found {len(findings)} issue(s) (non-blocking in --fast).")
+    else:
+        print(f"[FAIL] cppcheck found {len(findings)} issue(s).", file=sys.stderr)
+        failures += 1
+
+
 def build_release_layer() -> None:
     meson = shutil.which("meson")
     ninja = shutil.which("ninja")
@@ -145,6 +197,7 @@ def main() -> int:
 
     check_doc_drift()
     check_backlog_parity()
+    check_dead_code(fast=args.fast)
 
     if not args.fast:
         build_release_layer()
