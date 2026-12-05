@@ -18,6 +18,11 @@ namespace vkBasalt
         bool down = false;
         bool home = false;
         bool end = false;
+        bool esc = false;
+        bool f1 = false;
+        bool f2 = false;
+        bool f3 = false;
+        bool f4 = false;
     };
 
     uint32_t convertToKeySym(std::string key);
