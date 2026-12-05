@@ -78,7 +78,7 @@ def find_compile_commands() -> Path | None:
     return None
 
 
-def check_dead_code(fast: bool) -> None:
+def run_dead_code(fast: bool) -> None:
     """C/C++ dead-code gate (scaffolding): cppcheck via compile_commands.
 
     Fast mode reports findings as warnings and never blocks; full mode blocks.
@@ -197,7 +197,7 @@ def main() -> int:
 
     check_doc_drift()
     check_backlog_parity()
-    check_dead_code(fast=args.fast)
+    run_dead_code(fast=args.fast)
 
     if not args.fast:
         build_release_layer()
