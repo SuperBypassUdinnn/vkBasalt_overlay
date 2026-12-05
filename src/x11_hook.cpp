@@ -207,8 +207,12 @@ extern "C"
             real_XNextEvent = (XNextEvent_ptr) dlsym(RTLD_NEXT, "XNextEvent");
 
         HOOK_TRACE("XNextEvent");
-        int result = real_XNextEvent(display, event_return);
-        postProcessFetchedEvent(display, event_return, "XNextEvent");
+        int result;
+        do
+        {
+            result = real_XNextEvent(display, event_return);
+            postProcessFetchedEvent(display, event_return, "XNextEvent");
+        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -471,8 +475,12 @@ extern "C"
         if (!real_XIfEvent)
             real_XIfEvent = (XIfEvent_ptr) dlsym(RTLD_NEXT, "XIfEvent");
         HOOK_TRACE("XIfEvent");
-        Bool result = real_XIfEvent(display, event_return, predicate, arg);
-        filterFetchedEvent(display, event_return, "XIfEvent");
+        Bool result;
+        do
+        {
+            result = real_XIfEvent(display, event_return, predicate, arg);
+            filterFetchedEvent(display, event_return, "XIfEvent");
+        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -482,8 +490,12 @@ extern "C"
         if (!real_XCheckIfEvent)
             real_XCheckIfEvent = (XCheckIfEvent_ptr) dlsym(RTLD_NEXT, "XCheckIfEvent");
         HOOK_TRACE("XCheckIfEvent");
-        Bool result = real_XCheckIfEvent(display, event_return, predicate, arg);
-        filterFetchedEvent(display, event_return, "XCheckIfEvent");
+        Bool result;
+        do
+        {
+            result = real_XCheckIfEvent(display, event_return, predicate, arg);
+            filterFetchedEvent(display, event_return, "XCheckIfEvent");
+        } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -492,8 +504,12 @@ extern "C"
         if (!real_XWindowEvent)
             real_XWindowEvent = (XWindowEvent_ptr) dlsym(RTLD_NEXT, "XWindowEvent");
         HOOK_TRACE("XWindowEvent");
-        int result = real_XWindowEvent(display, w, event_mask, event_return);
-        filterFetchedEvent(display, event_return, "XWindowEvent");
+        int result;
+        do
+        {
+            result = real_XWindowEvent(display, w, event_mask, event_return);
+            filterFetchedEvent(display, event_return, "XWindowEvent");
+        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -502,8 +518,12 @@ extern "C"
         if (!real_XCheckWindowEvent)
             real_XCheckWindowEvent = (XCheckWindowEvent_ptr) dlsym(RTLD_NEXT, "XCheckWindowEvent");
         HOOK_TRACE("XCheckWindowEvent");
-        Bool result = real_XCheckWindowEvent(display, w, event_mask, event_return);
-        filterFetchedEvent(display, event_return, "XCheckWindowEvent");
+        Bool result;
+        do
+        {
+            result = real_XCheckWindowEvent(display, w, event_mask, event_return);
+            filterFetchedEvent(display, event_return, "XCheckWindowEvent");
+        } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -512,8 +532,12 @@ extern "C"
         if (!real_XMaskEvent)
             real_XMaskEvent = (XMaskEvent_ptr) dlsym(RTLD_NEXT, "XMaskEvent");
         HOOK_TRACE("XMaskEvent");
-        int result = real_XMaskEvent(display, event_mask, event_return);
-        filterFetchedEvent(display, event_return, "XMaskEvent");
+        int result;
+        do
+        {
+            result = real_XMaskEvent(display, event_mask, event_return);
+            filterFetchedEvent(display, event_return, "XMaskEvent");
+        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -522,8 +546,12 @@ extern "C"
         if (!real_XCheckMaskEvent)
             real_XCheckMaskEvent = (XCheckMaskEvent_ptr) dlsym(RTLD_NEXT, "XCheckMaskEvent");
         HOOK_TRACE("XCheckMaskEvent");
-        Bool result = real_XCheckMaskEvent(display, event_mask, event_return);
-        filterFetchedEvent(display, event_return, "XCheckMaskEvent");
+        Bool result;
+        do
+        {
+            result = real_XCheckMaskEvent(display, event_mask, event_return);
+            filterFetchedEvent(display, event_return, "XCheckMaskEvent");
+        } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
     }
 

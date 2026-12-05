@@ -133,7 +133,9 @@ Pointer behavior while the overlay is open: `XWarpPointer` from the game is a no
 (the game re-centers the cursor every frame), `XQueryPointer` and core `MotionNotify`
 report the frozen overlay-open snapshot (relative-delta cameras stop), and raw
 key/button PRESSES are zeroed while their RELEASES pass through so the game's
-raw-input key state clears (key-stuck prevention). While blocking is active every
+raw-input key state clears (key-stuck prevention). Core `MotionNotify` events are
+DISCARDED entirely by every event-fetch hook while blocking is active (relative-delta
+cameras cannot rotate regardless of coordinate semantics - F-005 round 12). While blocking is active every
 fetched key event is traced to the log (type, keycode, fetching hook, pass-through vs
 neutralized), including XI2 GenericEvents with their post-filter raw detail; the
 overlay's one-shot key flags (including Up/Down) are reset every frame after being fed
