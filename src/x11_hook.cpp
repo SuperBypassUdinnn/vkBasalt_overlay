@@ -194,6 +194,19 @@ extern "C"
         case ButtonPress:
         case MotionNotify:
             neutralizeEvent(event_return);
+            {
+                // F-005 diagnostics: verify the coordinate freeze actually applies
+                // to the motion events wine receives (round 13 - the camera leak).
+                static std::atomic<uint64_t> s_mot{0};
+                uint64_t n = ++s_mot;
+                if (n == 1 || n % 50 == 0)
+                    vkBasalt::Logger::debug(
+                        "evt motion via=" + std::string(via) +
+                        " x_root=" + std::to_string(event_return->xmotion.x_root) +
+                        " y_root=" + std::to_string(event_return->xmotion.y_root) +
+                        " frozen=(" + std::to_string(g_frozenRootX) + "," +
+                        std::to_string(g_frozenRootY) + ")");
+            }
             return;
         default:
             return;
