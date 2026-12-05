@@ -136,7 +136,7 @@ extern "C"
     //   at open PASS THROUGH once, so the game clears its key state (no stuck keys,
     //   F-005 issue 4). Everything else is neutralized.
     // - No post-close drain needed: releases already flowed through while open.
-    static void postProcessFetchedEvent(Display* display, XEvent* event_return)
+    static void postProcessFetchedEvent(Display* display, XEvent* event_return, const char* via)
     {
         bool overlayNowActive = vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput();
         if (overlayNowActive && !g_overlayWasActive)
@@ -177,6 +177,7 @@ extern "C"
                 "evt t=" + std::to_string(event_return->type) +
                 " ev=" + std::to_string(event_return->xcookie.evtype) +
                 " kc=" + std::to_string(event_return->xkey.keycode) +
+                " via=" + via +
                 " bypass=" + (g_isOverlayPolling ? "1" : "0") +
                 " tid=" + std::to_string((unsigned long) syscall(SYS_gettid)) + extra);
         }
@@ -216,7 +217,7 @@ extern "C"
 
         HOOK_TRACE("XNextEvent");
         int result = real_XNextEvent(display, event_return);
-        postProcessFetchedEvent(display, event_return);
+        postProcessFetchedEvent(display, event_return, "XNextEvent");
         return result;
     }
 
@@ -468,9 +469,9 @@ extern "C"
     static XMaskEvent_ptr         real_XMaskEvent         = nullptr;
     static XCheckMaskEvent_ptr    real_XCheckMaskEvent    = nullptr;
 
-    static void filterFetchedEvent(Display* display, XEvent* event_return)
+    static void filterFetchedEvent(Display* display, XEvent* event_return, const char* via)
     {
-        postProcessFetchedEvent(display, event_return);
+        postProcessFetchedEvent(display, event_return, via);
     }
 
     XHOOK_EXPORT Bool XIfEvent(Display* display, XEvent* event_return,
@@ -480,7 +481,7 @@ extern "C"
             real_XIfEvent = (XIfEvent_ptr) dlsym(RTLD_NEXT, "XIfEvent");
         HOOK_TRACE("XIfEvent");
         Bool result = real_XIfEvent(display, event_return, predicate, arg);
-        filterFetchedEvent(display, event_return);
+        filterFetchedEvent(display, event_return, "XIfEvent");
         return result;
     }
 
@@ -491,7 +492,7 @@ extern "C"
             real_XCheckIfEvent = (XCheckIfEvent_ptr) dlsym(RTLD_NEXT, "XCheckIfEvent");
         HOOK_TRACE("XCheckIfEvent");
         Bool result = real_XCheckIfEvent(display, event_return, predicate, arg);
-        filterFetchedEvent(display, event_return);
+        filterFetchedEvent(display, event_return, "XCheckIfEvent");
         return result;
     }
 
@@ -501,7 +502,7 @@ extern "C"
             real_XWindowEvent = (XWindowEvent_ptr) dlsym(RTLD_NEXT, "XWindowEvent");
         HOOK_TRACE("XWindowEvent");
         int result = real_XWindowEvent(display, w, event_mask, event_return);
-        filterFetchedEvent(display, event_return);
+        filterFetchedEvent(display, event_return, "XWindowEvent");
         return result;
     }
 
@@ -511,7 +512,7 @@ extern "C"
             real_XCheckWindowEvent = (XCheckWindowEvent_ptr) dlsym(RTLD_NEXT, "XCheckWindowEvent");
         HOOK_TRACE("XCheckWindowEvent");
         Bool result = real_XCheckWindowEvent(display, w, event_mask, event_return);
-        filterFetchedEvent(display, event_return);
+        filterFetchedEvent(display, event_return, "XCheckWindowEvent");
         return result;
     }
 
@@ -521,7 +522,7 @@ extern "C"
             real_XMaskEvent = (XMaskEvent_ptr) dlsym(RTLD_NEXT, "XMaskEvent");
         HOOK_TRACE("XMaskEvent");
         int result = real_XMaskEvent(display, event_mask, event_return);
-        filterFetchedEvent(display, event_return);
+        filterFetchedEvent(display, event_return, "XMaskEvent");
         return result;
     }
 
@@ -531,7 +532,7 @@ extern "C"
             real_XCheckMaskEvent = (XCheckMaskEvent_ptr) dlsym(RTLD_NEXT, "XCheckMaskEvent");
         HOOK_TRACE("XCheckMaskEvent");
         Bool result = real_XCheckMaskEvent(display, event_mask, event_return);
-        filterFetchedEvent(display, event_return);
+        filterFetchedEvent(display, event_return, "XCheckMaskEvent");
         return result;
     }
 
