@@ -279,7 +279,7 @@ extern "C"
         if (g_isOverlayPolling)
             return result;
 
-        if (!vkBasalt::isOverlayActive() || !vkBasalt::shouldBlockInput())
+        if (!vkBasalt::isInputBlocked())
             return result;
 
         // Zero button state — no accidental clicks reach the game
@@ -291,6 +291,20 @@ extern "C"
         if (root_y_return) *root_y_return = g_frozenRootY;
         if (win_x_return)  *win_x_return  = g_frozenWinX;
         if (win_y_return)  *win_y_return  = g_frozenWinY;
+
+        // F-005 round 16: prove the freeze engages from wine's threads - the
+        // returned coordinates must always equal the frozen snapshot.
+        if (root_x_return)
+        {
+            static std::atomic<uint64_t> s_qp{0};
+            uint64_t n = ++s_qp;
+            if (n == 1 || n % 500 == 0)
+                vkBasalt::Logger::debug(
+                    "evt querypointer x_root=" + std::to_string(*root_x_return) +
+                    " y_root=" + std::to_string(*root_y_return) +
+                    " frozen=(" + std::to_string(g_frozenRootX) + "," +
+                    std::to_string(g_frozenRootY) + ")");
+        }
 
         return result;
     }
@@ -393,6 +407,28 @@ extern "C"
         auto* raw = static_cast<unsigned char*>(cookie->data);
         if (!raw)
             return result;
+
+        // F-005 round 16: record WHICH event types wine actually fetches the
+        // payload for while blocking, and the post-neutralization first value.
+        // Decides whether the raw-event path is the camera leak at all.
+        {
+            static std::atomic<uint64_t> s_ge{0};
+            uint64_t n = ++s_ge;
+            if (n == 1 || n % 200 == 0)
+            {
+                int deviceid = 0;
+                double v0 = 0.0;
+                double* values = nullptr;
+                std::memcpy(&deviceid, raw + 48, sizeof(deviceid)); // XIRawEvent.deviceid
+                std::memcpy(&values, raw + 80, sizeof(values));     // XIValuatorState.values
+                if (values)
+                    v0 = values[0];
+                vkBasalt::Logger::debug(
+                    "evt geteventdata evtype=" + std::to_string(cookie->evtype) +
+                    " deviceid=" + std::to_string(deviceid) +
+                    " values[0]=" + std::to_string(v0));
+            }
+        }
 
         if (cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawButtonPress)
         {

@@ -140,7 +140,11 @@ family. Core presses are neutralized (keycode 255 / button 0), core motion is fr
 to the overlay-open snapshot, XI2 raw payloads (evtype 13/15/16/17/18) have detail,
 flags and valuator values zeroed in the wire buffer (total wire size = 32 + length*4),
 and QueryPointer replies (response_type 38) have their pointer position frozen. The
-per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
+per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. Leak
+diagnostics (F-005 round 16): `XGetEventData` logs the event types wine fetches with
+the post-neutralization first value, and `XQueryPointer` (single-source gate, like
+every other hook) logs its returned coordinates against the frozen snapshot - any
+mismatch in the session log pinpoints the still-leaking path. The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
 F3 Shaders, F4 Diagnostics) and Esc to re-focus the current tab (resets nav and
 exits a focused list). The `input_blocker` state (`shouldBlock`) persists across
 settings re-initialization — resetting it there silently disengaged blocking while
