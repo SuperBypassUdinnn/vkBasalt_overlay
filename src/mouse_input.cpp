@@ -8,6 +8,7 @@
 #include <X11/extensions/XInput2.h>
 #include <X11/extensions/Xfixes.h>
 #include <cstdlib>
+#include <atomic>
 #include <cstring>
 
 namespace vkBasalt
@@ -107,32 +108,18 @@ namespace vkBasalt
             state.rightButton = mask & Button3Mask;
         }
 
-        // F-005 round 19f: while blocking, the game's pointer lock pins the X
-        // server cursor (XQueryPointer returns a static position), so the
-        // overlay cursor is driven by the virtual cursor captured from the
-        // pre-freeze core motion coordinates (see x11_hook.cpp).
-        if (vkBasalt::isInputBlocked() && queryResult)
+        // F-005 round 19g: sampled ground truth - does XQueryPointer move
+        // while blocking (pointer lock semantics) and where does the game's
+        // own captured position sit? Decides the overlay cursor source.
+        if (vkBasalt::isInputBlocked())
         {
-            int vx = 0, vy = 0;
-            if (vkBasalt::overlayVirtualCursor(&vx, &vy))
-            {
-                int ox = 0, oy = 0;
-                Window childAt = None;
-                XTranslateCoordinates(display, focused, root, 0, 0, &ox, &oy, &childAt);
-
-                unsigned int ww = 0, wh = 0, bw = 0, depth = 0;
-                Window geomRoot = None;
-                int gx = 0, gy = 0;
-                if (XGetGeometry(display, focused, &geomRoot, &gx, &gy, &ww, &wh, &bw, &depth))
-                {
-                    if (vx < gx) vx = gx;
-                    if (vy < gy) vy = gy;
-                    if (vx > gx + (int) ww - 1) vx = gx + (int) ww - 1;
-                    if (vy > gy + (int) wh - 1) vy = gy + (int) wh - 1;
-                    state.x = vx - ox;
-                    state.y = vy - oy;
-                }
-            }
+            static std::atomic<uint64_t> s_poll{0};
+            uint64_t n = ++s_poll;
+            if (n == 1 || n % 120 == 0)
+                Logger::debug(
+                    "overlaycursor poll=" + std::to_string(n) +
+                    " root=(" + std::to_string(rootX) + "," + std::to_string(rootY) +
+                    ") win=(" + std::to_string(state.x) + "," + std::to_string(state.y) + ")");
         }
 
         state.scrollDelta = scrollAccumulator;

@@ -146,13 +146,12 @@ blocking state is SHARED across layer instances: wine's desktop thread
 overlay state is always false, so the overlay instance publishes the state (plus
 the frozen cursor snapshot) to `$XDG_RUNTIME_DIR/vkbasalt-block` from the
 XQueryKeymap hook and every instance gates on the local OR shared state
-(`inputBlockedNow()`; 50 ms reader TTL, 3 s mtime staleness). The overlay cursor
-is driven by the PRE-freeze coordinates of the synthetic core motion events
-(postProcessFetchedEvent captures them into atomics before neutralizing;
-mouse_input.cpp clamps to the focused window while blocking), because under
-XWayland pointer-lock the X server cursor is pinned and XQueryPointer reports a
-static position (F-005 round 19f; the census proved XI_RawMotion never exists
-on any connection). Hook traces carry the pid and the XGetEventData hook
+(`inputBlockedNow()`; 50 ms reader TTL, 3 s mtime staleness). While blocking
+in gameplay the overlay cursor stays at the pointer-locked position (known
+limitation, F-005 round 19g: the X server cursor is pinned under the game's
+relative-mouse lock and the overlay is fully keyboard-navigable); getMouseState
+traces the polled position per frame for the pending lock-semantics
+investigation. Hook traces carry the pid and the XGetEventData hook
 keeps a per-instance GenericEvent evtype census (multiple wine processes
 interleave into one log; F-005 round 19e). Type-35
 GenericEvents in the Xlib path are neutralized the same way inside the XEvent shell

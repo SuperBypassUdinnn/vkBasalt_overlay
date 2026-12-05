@@ -248,6 +248,20 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19g: virtual-cursor source reverted; lock-semantics instrument added
+
+Round-19f verification: in-game cursor still pinned at center (the captured
+pre-freeze coordinates ARE static - the synthetic events under the lock carry
+the locked position), and the override regressed menus (the cursor moved a
+little, stuck, jumped on click, returned on move - two position sources
+fighting). The virtual-cursor override is REVERTED (menus fully restored;
+XQueryPointer only) and a sampled `overlaycursor` trace was added to
+getMouseState: it logs the real rootX/rootY and the returned state.x/y per
+frame while blocking, which will show whether XQueryPointer moves under the
+lock at all and where the pinned position sits. In-game overlay cursor
+movement while blocking remains a known limitation pending that data; the
+overlay stays fully keyboard-navigable (arrows/Enter/F1-F4/Esc).
+
 ### Round 19f: the cursor source is the SYNTHETIC core motion (the census settled it)
 
 Round-19e census (definitive, per-pid): game pid ev13=0/ev17=1352, explorer pid
