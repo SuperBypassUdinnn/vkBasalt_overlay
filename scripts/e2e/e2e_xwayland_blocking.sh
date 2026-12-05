@@ -36,11 +36,11 @@ sleep 4
 
 # Focus: activate, then wait for a manual click as fallback (KWin focus
 # stealing prevention can block programmatic activation)
-WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --class vkcube | head -1)
+WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --pid "$(pgrep -x vkcube | head -1)" | head -1)
 [ -n "$WID" ] && DISPLAY="$DISPLAY" xdotool windowactivate --sync "$WID" 2>/dev/null
 echo "[*] klik jendela vkcube sekali jika focus belum pindah (5 detik)..."
 sleep 5
-WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --class vkcube | head -1)
+WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --pid "$(pgrep -x vkcube | head -1)" | head -1)
 act=$(DISPLAY="$DISPLAY" xdotool getactivewindow 2>/dev/null || echo none)
 [ "$act" = "$WID" ] && echo "[*] focus OK" || echo "[WARN] focus belum di vkcube (act=$act wid=$WID) - hasil mungkin inkonklusif"
 sleep 0.5

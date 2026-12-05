@@ -50,7 +50,7 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
 - Automated Pipeline Gate: `python3 scripts/verify_pipeline.py --fast` (fast iterations) or `python3 scripts/verify_pipeline.py` (full pre-PR)
 - Backlog Parity Gate: `python3 scripts/sync_backlog_status.py --check`
 - Documentation Drift Gate: `python3 scripts/doc_drift_check.py --check`
-- Input-Blocking E2E: `scripts/e2e/e2e_xwayland_blocking.sh <layer.so>` (XWayland, vkcube --use_xlib host + key logger — reflects the game's input path; verifies focus and holds the End toggle long enough for the keymap-poll detector; replaces the Xvfb harness, issue #6; results in F-005)
+- Input-Blocking E2E: `scripts/e2e/e2e_xwayland_blocking.sh <layer.so>` (XWayland, vkcube --use_xlib host + key logger — reflects the game's input path; verifies focus (window by PID — vkcube sets no WM_CLASS) and holds the End toggle long enough for the keymap-poll detector; replaces the Xvfb harness, issue #6; results in F-005)
 
 ## Architectural & Behavioral Governance
 
