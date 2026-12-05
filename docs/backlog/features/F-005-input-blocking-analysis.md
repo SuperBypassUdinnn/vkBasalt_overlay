@@ -248,6 +248,31 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### PLAN: XCB-level event interposition (round 14 - next implementation)
+
+Verified ground truth: Xlib-level blocking is COMPLETE (motion freeze verified:
+29/29 events at frozen coords 960,540; presses kc=255; releases pass). Camera
+still rotates -> deltas flow BELOW Xlib: wine 11 winex11 reads events via XCB
+directly (xcb_wait_for_event/xcb_poll_for_event), bypassing XNextEvent-family
+hooks.
+
+Implementation (x11_hook.cpp, same LD_PRELOAD interposition):
+1. Typedefs + real fns: `xcb_wait_for_event`, `xcb_poll_for_event`,
+   `xcb_poll_for_reply`, `xcb_wait_for_special_event`, `xcb_poll_for_special_event`.
+2. Hook each (XHOOK_EXPORT): call real via RTLD_NEXT, then while blocking
+   (isInputBlocked() && !g_isOverlayPolling): if the returned
+   xcb_generic_event_t is an XI2 raw event (response_type == xkb/xi opcode with
+   evtype 13/15/16/17/18), zero detail (@48, int[12]) and valuator values (@88)
+   in the xcb buffer - the verified XEvent offsets apply to the xcb buffer too
+   (the XEvent union's first 32 bytes ARE the xcb_generic_event_t).
+3. Gate: isInputBlocked() && !g_isOverlayPolling (same single-source).
+4. Risk control: filter strictly to XI2 raw evtypes; only when blocking is
+   active; RTLD_NEXT chain (no recursion); in-place rewrite (no alloc changes).
+
+Verification: rebuild -> harness (vkcube --wsi xlib) -> Genshin A-E protocol.
+The xcb hook also covers libX11's internal xcb reads (double-neutralize,
+harmless).
+
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
    become `ENABLE_VKBASALT=1 LD_PRELOAD=/usr/lib/libvkbasalt-overlay.so %command%`
    (combined with `mangohud`: chain both in `LD_PRELOAD`).
