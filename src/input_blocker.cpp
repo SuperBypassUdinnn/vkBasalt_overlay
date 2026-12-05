@@ -9,8 +9,11 @@ namespace vkBasalt
     void initInputBlocker(bool enabled)
     {
         blockingEnabled = enabled;
-        shouldBlock = false;
-        
+        // Preserve `shouldBlock`: this runs on every settings save (auto-apply).
+        // Resetting it here silently disengaged blocking while the overlay stayed
+        // open (F-005 round 9: re-enabling overlayBlockInput also required closing
+        // and reopening the overlay).
+
         if (enabled)
         {
             Logger::debug("Input blocking initialized (ImGui-based)");

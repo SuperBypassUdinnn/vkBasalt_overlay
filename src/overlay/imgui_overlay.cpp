@@ -531,12 +531,15 @@ namespace vkBasalt
 
         // F1-F4: jump between docked overlay windows (tabs); focusing the window
         // also resets its nav, which doubles as "exit this list" (F-005 round 8).
-        if (keyboard.f1) ImGui::SetWindowFocus("Effects");
-        if (keyboard.f2) ImGui::SetWindowFocus("Settings");
-        if (keyboard.f3) ImGui::SetWindowFocus("Shaders");
-        if (keyboard.f4) ImGui::SetWindowFocus("Diagnostics");
-        // Esc: drop focused list back to the window root so arrows can leave it
-        if (keyboard.esc) ImGui::SetWindowFocus(nullptr);
+        static std::string lastFocusedTab = "Effects";
+        if (keyboard.f1) { ImGui::SetWindowFocus("Effects"); lastFocusedTab = "Effects"; }
+        if (keyboard.f2) { ImGui::SetWindowFocus("Settings"); lastFocusedTab = "Settings"; }
+        if (keyboard.f3) { ImGui::SetWindowFocus("Shaders"); lastFocusedTab = "Shaders"; }
+        if (keyboard.f4) { ImGui::SetWindowFocus("Diagnostics"); lastFocusedTab = "Diagnostics"; }
+        // Esc: re-focus the current tab - resets nav to the window start, which
+        // exits the focused list while keeping the highlight visible
+        // (SetWindowFocus(nullptr) killed nav entirely - F-005 round 9).
+        if (keyboard.esc) ImGui::SetWindowFocus(lastFocusedTab.c_str());
         if (keyboard.home) { io.AddKeyEvent(ImGuiKey_Home, true); io.AddKeyEvent(ImGuiKey_Home, false); }
         if (keyboard.end) { io.AddKeyEvent(ImGuiKey_End, true); io.AddKeyEvent(ImGuiKey_End, false); }
 
