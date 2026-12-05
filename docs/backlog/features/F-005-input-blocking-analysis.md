@@ -248,6 +248,31 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 17b: ROOT CAUSE IDENTIFIED - xalia (proton-cachyos) injects the mouse
+
+Round-17 session: zero /dev/input or /dev/hidraw opens in the game process (no
+direct evdev reader), but +loaddll exposed **xalia.exe** - a .NET app bundled
+with proton-cachyos-slr (files/share/xalia/) running as a separate wine process
+with **SDL3.dll** (input capture) and **X11/Xtst + DBus** (injection), plus a
+gudl script with send_key/send-mouse actions. A gamepad is connected
+(/dev/input/js0), so its SDL stack is active.
+
+proton (line ~2270): xalia is ENABLED BY DEFAULT (`PROTON_USE_XALIA=1` unless
+`noxalia` is in compat_config or `PROTON_USE_XALIA=0` in the environment).
+
+The camera-leak chain, fully explained: xalia's SDL reads the real mouse (in its
+own process, invisible to the layer's interposition), then re-injects it into
+the wine session through Windows-side input APIs (SendInput -> NtUserSend-
+HardwareInput -> hardware queue), which never becomes an X11 event. That is why
+every X11-level neutralization was bypassed for the camera while keyboard
+(read through the X11 event path) stayed blocked, and why the game's WM_MOUSEMOVE
+stream carried real moving coordinates with a completely silent X11 side.
+
+Fix: launch option `PROTON_USE_XALIA=0` for the game (Genshin has native gamepad
+support, so the bridge's loss is minimal). Verification: with xalia disabled the
+only mouse path into the game is X11 - which every hook covers - so the camera
+must stop rotating while the overlay is open.
+
 ### Round 17: file-captured wine trace - the X11 side is FULLY silent (branch diag/F-005-state-trace)
 
 Round-16b session with `WINEDEBUG=+timestamp,+msg,+mouse` captured to a file:
