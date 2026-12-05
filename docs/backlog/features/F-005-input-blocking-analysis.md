@@ -235,6 +235,17 @@ cleared after re-pressing them. Root causes + fixes:
   state never saw the release of a key held at overlay-open. Raw PRESSES are zeroed;
   raw RELEASES pass through, matching the core-event pass-through semantics.
 
+### Round 11-13 (state-fix build, keycode 255, motion discard)
+
+- State fix verified: `vis=1 blk=1` stable across all fetched events (no flapping).
+- Event trace (pre-filter) shows real keycodes arriving (kc=39/115/25) and being
+  neutralized post-switch (kc=255 delivered to wine). Interposition confirmed live.
+- Yet the game STILL reacts (camera + movement). Wine never calls `XIfEvent`/
+  `XWindowEvent` (counters 0) and reads XI2 payloads only once (`XGetEventData`=1).
+- Remaining suspect: an input delivery path below the Xlib event stream we instrument
+  (wine 11 internals - possibly XKB state sync or a second event consumer). Requires
+  WINEDEBUG=+event,+keyboard correlation against our hooks, or an architectural pivot.
+
 ## 7. Fix Directions (for the follow-up PR)
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
