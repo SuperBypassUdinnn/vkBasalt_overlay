@@ -140,6 +140,30 @@ ENABLE_VKBASALT=1 %command%
 2. System options → Environment variables
 3. Add `ENABLE_VKBASALT` = `1`
 
+### Input blocking (overlay captures game input)
+
+The overlay can capture the game's keyboard and mouse while it is open
+(`overlayBlockInput` in the Settings tab). This requires the library to be
+**preloaded**, not just loaded as a Vulkan layer - add `LD_PRELOAD` to the
+launch options:
+
+```
+ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-overlay.so" %command%
+```
+
+Notes and current limitations (see `docs/backlog/features/F-005-input-blocking-analysis.md`):
+
+- Blocking works on XWayland sessions; the overlay stays fully
+  keyboard-navigable while blocking (arrows, Enter, F1-F4, Esc).
+- During pointer-lock gameplay the overlay cursor stays at the locked
+  position (XWayland delivers relative motion outside X11); use keyboard
+  navigation.
+- Launchers that do not propagate `LD_PRELOAD` to the wine processes (e.g.
+  Bottles) load the overlay as a Vulkan layer only - the overlay renders but
+  input blocking stays inactive.
+- The first input right after opening the overlay may still leak while the
+  blocking state propagates across wine's processes.
+
 ### Why can't this fork coexist with original vkBasalt?
 
 This fork **cannot** be installed alongside the original vkBasalt because both must use the same `ENABLE_VKBASALT` environment variable. Gamescope and other Vulkan compositors [filter known layer environment variables](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598) to prevent layers from loading twice (on both the compositor and nested apps). Using a different env var name would break this filtering, causing the overlay and all active effects to render twice when using gamescope.

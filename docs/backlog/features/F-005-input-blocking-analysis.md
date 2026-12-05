@@ -282,6 +282,27 @@ round-19c/d sources (postProcess cookie fetch, explorer cursor file) were
 removed; the round-19e hex dump was dropped (logger truncation) and the census
 kept.
 
+### Round 20: cross-game/cross-runner verification (Reanimal)
+
+The Genshin fix verified, the blocking was smoke-tested on Reanimal (main menu
+only, identical environment except the log name):
+
+- **Steam launch** (`/tmp/vkbasalt-reanimal-steam.log`): PARTIAL blocking.
+  Pressing a menu key with the overlay open moves the menu highlight to that
+  entry but never enters it (repeats blocked); hover does not move the
+  highlight (mouse motion blocked). The first-input-leak pattern matches the
+  shared-state propagation latency: explorer's 50 ms reader TTL plus already
+  queued events let the first input through right after the toggle.
+- **Bottles + Proton-Cachyos-latest (Proton Plus)**
+  (`/tmp/vkbasalt-reanimal-bottles-proton.log`): blocking does not work at
+  all. The log shows the layer loaded as a Vulkan layer (overlay renders,
+  toggle works) but ZERO x11_hook activity - LD_PRELOAD never reaches the
+  wine processes on this launcher, so the interposition never engages.
+
+Follow-up tracked in the issue tracker (cross-game/cross-runner sub-issue of
+#6): LD_PRELOAD propagation per launcher and the first-input propagation
+latency.
+
 ### Round 19e: per-process GE census and shell dumps
 
 Round-19d session: `evt rawmotion cursor=` = 0 lines - the XGetEventData hook
