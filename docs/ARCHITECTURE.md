@@ -50,6 +50,7 @@ Intercepted Vulkan functions and their responsibilities:
 | `XNextEvent` / `XPeekEvent` / `XIfEvent` / `XCheckIfEvent` / `XWindowEvent` / `XCheckWindowEvent` / `XMaskEvent` / `XCheckMaskEvent` (Xlib interpositions) | Input blocking: neutralize game-visible events while the overlay is active. The event-fetch family (XIfEvent et al.) is required because this wine build reads its queue through `XIfEvent`, not `XNextEvent` (F-005 round 3). |
 | `XQueryKeymap` / `XQueryPointer` / `XGetEventData` | Fake key state / freeze pointer / zero XI2 raw details for the game |
 | `xcb_wait_for_event` / `xcb_poll_for_event` / `xcb_wait_for_special_event` / `xcb_poll_for_special_event` / `xcb_poll_for_reply` / `xcb_wait_for_reply` (XCB interpositions) | Same blocking semantics applied inside the xcb buffers themselves: wine 11 can read the shared xcb connection directly, bypassing the Xlib family (F-005 round 14). Core presses neutralized, motion frozen, XI2 raw payloads zeroed, QueryPointer replies frozen. |
+| `dlsym` (interposition) | Wine resolves the raw-event accessor with a SCOPED lookup (`dlsym(libx11, "XGetEventData")`, x11drv_main.c) that never consults global-scope interposition. This hook returns the layer's `XGetEventData`/`XFreeEventData` for those two names on scoped lookups and passes everything else through untouched (F-005 round 15). |
 
 Surface creation interceptors record **which surface type the game actually created**
 (`SurfaceKind`) into `session_detector`. The first call wins; the environment
@@ -122,8 +123,13 @@ with their real keycode so the game's key state clears even for keys held at
 overlay-open (the racy at-open keymap snapshot was removed - F-005 round 11);
 `XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
 cameras stop while the overlay is open (XIRawEvent offsets verified against the
-system header in F-005 round 14: detail @56, valuator mask @72, raw_values @88 -
-the previous hand-written structs shifted every field by 8 bytes and were inert). The ImGui overlay enables
+system header in F-005 rounds 14-15: detail @56, XIValuatorState @64 with mask
+@72 and values @80, raw_values @88 - wine 11's X11DRV_RawMotion reads
+`event->valuators.values` (@80), so BOTH value arrays are zeroed; the previous
+hand-written structs shifted every field by 8 bytes and were inert). Wine fetches
+that cookie data through a scoped `dlsym(libx11, "XGetEventData")` that bypasses
+global-scope interposition, so the `dlsym` hook returns the layer's functions for
+that name pair (F-005 round 15). The ImGui overlay enables
 `NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable.
 Neutralized key events remap to keycode 255 (unmapped) — keycode 0 is unsafe because
 wine's XkbKeycodeToKeysym(0) reads out of bounds and produced real keysyms (F-005

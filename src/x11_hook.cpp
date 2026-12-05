@@ -402,26 +402,37 @@ extern "C"
         }
         else if (cookie->evtype == XI_RawMotion)
         {
-            // Raw motion: zero the raw valuator values - relative-delta
-            // cameras (wine Raw Input) read these. The axis count comes from
-            // the valuator mask bits; raw_values is allocated right after the
-            // struct by libX11's copy routine.
+            // Raw motion: zero BOTH value arrays so relative-delta cameras
+            // (wine Raw Input) see no motion. The axis count comes from the
+            // valuator mask bits; libX11's copy routine allocates both arrays
+            // sized to the mask. Wine 11's X11DRV_RawMotion reads
+            // event->valuators.values (@80 pointer); raw_values (@88) is a
+            // second copy of the same data (round 14 zeroed only raw_values
+            // and the camera kept rotating; round 15 closes the actual path).
             constexpr ptrdiff_t kMaskLenOffset   = 64; // XIValuatorState.mask_len
             constexpr ptrdiff_t kMaskPtrOffset   = 72; // XIValuatorState.mask
+            constexpr ptrdiff_t kValuesOffset    = 80; // XIValuatorState.values
             constexpr ptrdiff_t kRawValuesOffset = 88; // XIRawEvent.raw_values
             int maskLen = 0;
             unsigned char* mask = nullptr;
+            double* values = nullptr;
             double* rawValues = nullptr;
             std::memcpy(&maskLen, raw + kMaskLenOffset, sizeof(maskLen));
             std::memcpy(&mask, raw + kMaskPtrOffset, sizeof(mask));
+            std::memcpy(&values, raw + kValuesOffset, sizeof(values));
             std::memcpy(&rawValues, raw + kRawValuesOffset, sizeof(rawValues));
-            if (rawValues && mask && maskLen > 0 && maskLen <= 64)
+            if (mask && maskLen > 0 && maskLen <= 64)
             {
                 int axis = 0;
                 for (int b = 0; b < maskLen; b++)
                     for (unsigned char m = mask[b]; m; m >>= 1, axis++)
+                    {
                         if (m & 1)
-                            rawValues[axis] = 0.0;
+                        {
+                            if (values) values[axis] = 0.0;
+                            if (rawValues) rawValues[axis] = 0.0;
+                        }
+                    }
             }
         }
 
@@ -455,6 +466,51 @@ extern "C"
             real_XFreeEventData = (XFreeEventData_ptr) dlsym(RTLD_NEXT, "XFreeEventData");
 
         real_XFreeEventData(display, cookie);
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // dlsym interposition (F-005 round 15).
+    //
+    // Wine resolves the raw-event data accessor through a SCOPED symbol lookup:
+    //   x11drv_main.c: pXGetEventData = dlsym( libx11, "XGetEventData" );
+    // A scoped dlsym searches only libX11 and its dependencies, so the exported
+    // XGetEventData interposition never saw the raw-event fetch - wine read the
+    // real pointer deltas from the cookie data while every event-level hook
+    // reported a complete block (the camera leak, rounds 11-14). Returning our
+    // hooks for that name pair closes the bypass; everything else passes
+    // through untouched. RTLD_NEXT lookups (our own hook initialization) must
+    // keep resolving the real functions.
+    typedef void* (*dlsym_ptr)(void*, const char*);
+    static dlsym_ptr real_dlsym = nullptr;
+
+    XHOOK_EXPORT void* dlsym(void* handle, const char* symbol)
+    {
+        if (!real_dlsym)
+        {
+            // dlvsym is not exported by this library, so this call cannot
+            // recurse into the hook. glibc keeps dlsym under the libdl compat
+            // version; 2.34 moved it into libc under a new one.
+            real_dlsym = (dlsym_ptr) dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.2.5");
+            if (!real_dlsym)
+                real_dlsym = (dlsym_ptr) dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.34");
+        }
+
+        if (handle != RTLD_NEXT) // symbol is nonnull per the dlsym contract
+        {
+            if (!std::strcmp(symbol, "XGetEventData"))
+            {
+                static std::atomic<uint64_t> s_dlsymGot{0};
+                uint64_t n = ++s_dlsymGot;
+                if (n == 1 || n % 100 == 0)
+                    vkBasalt::Logger::debug("dlsym interposed: XGetEventData (lookups=" +
+                                            std::to_string(n) + ")");
+                return (void*) XGetEventData;
+            }
+            if (!std::strcmp(symbol, "XFreeEventData"))
+                return (void*) XFreeEventData;
+        }
+
+        return real_dlsym(handle, symbol);
     }
 
     ///////////////////////////////////////////////////////////////////////////////////////////

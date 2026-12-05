@@ -248,6 +248,37 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 15: dlsym-scoped-lookup bypass closed (IMPLEMENTED, branch diag/F-005-state-trace)
+
+Round-14 test result: camera STILL leaked, keyboard still blocked. The session
+log showed: no XI_RawMotion (evtype 13) anywhere (Xlib stream, xcb stream),
+XGetEventData called rarely, core motion frozen, XQueryPointer frozen.
+
+Root cause found in wine 11 source (dlls/winex11.drv):
+- x11drv_main.c:635: `pXGetEventData = dlsym( libx11, "XGetEventData" );` - a
+  SCOPED lookup that never consults global-scope interposition, so the exported
+  XGetEventData hook never saw the raw-event data fetch. Every event-level
+  neutralization was bypassed for the payload.
+- event.c:163: raw events are materialized ONLY via pXGetEventData
+  (`X11DRV_RawMotion` reads `XIRawEvent *event = xev->data`).
+- mouse.c map_raw_event_coords: wine reads `event->valuators.values` (@80) -
+  round 14 zeroed `raw_values` (@88) instead, so even a non-bypassed hook would
+  have missed the camera path.
+
+Fix (both verified):
+1. dlsym hook (XHOOK_EXPORT): scoped lookups of "XGetEventData"/"XFreeEventData"
+   return the layer's hooks; everything else passes through; RTLD_NEXT (our own
+   initialization) resolves the real functions. real_dlsym resolved via
+   dlvsym (compat GLIBC_2.2.5, fallback GLIBC_2.34) - no recursion. Probe
+   verified: with the layer preloaded, dlsym(libX11_handle, "XGetEventData")
+   returns the layer's function address.
+2. XGetEventData hook now zeroes BOTH XIValuatorState.values (@80) AND
+   raw_values (@88) for XI_RawMotion, counted from the mask bits.
+
+Harness regression: layer init, toggle, blocking flips pass; no crash. The
+"dlsym interposed" counter will prove the interception in the Genshin session
+log (vkcube never looks those symbols up, so the harness shows no line).
+
 ### Round 14: XCB-level event interposition (IMPLEMENTED, branch diag/F-005-state-trace)
 
 Verified ground truth: Xlib-level blocking is COMPLETE (motion freeze verified:
