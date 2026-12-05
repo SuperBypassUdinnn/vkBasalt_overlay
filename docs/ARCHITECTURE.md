@@ -116,8 +116,9 @@ iteration, which flickered when called from wine's threads (F-005 round 10). The
 `XHOOK_EXPORT` (`visibility("default")` in `src/x11_hook.cpp`) — an unexported hook
 compiles fine and self-binds for the layer's own calls but is invisible to the game
 (F-005 defect D4). Blocking semantics (shared in `postProcessFetchedEvent`, called by
-every event hook): key presses are neutralized; KeyReleases of keys that were held at
-overlay-open pass through once so the game clears its key state (key-stuck prevention);
+every event hook): key/button PRESSES are neutralized; ALL releases pass through
+with their real keycode so the game's key state clears even for keys held at
+overlay-open (the racy at-open keymap snapshot was removed - F-005 round 11);
 `XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
 cameras stop while the overlay is open. The ImGui overlay enables
 `NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable.

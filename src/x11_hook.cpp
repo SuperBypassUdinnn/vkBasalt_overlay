@@ -86,7 +86,6 @@ namespace vkBasalt
 // Fix: snapshot the live keymap when the overlay becomes active. When the overlay
 // closes, we let KeyRelease events for those keys pass through unblocked for one
 // "drain" cycle so the game can process them normally.
-static char g_keymapAtOverlayOpen[32] = {}; // Snapshot of held keys when overlay opened
 static bool g_overlayWasActive = false;      // Previous frame's overlay-active state
 // --- Fase 2.3: Cursor position freeze ---
 // When the overlay is active, we return a frozen cursor position to the game so
@@ -141,8 +140,6 @@ extern "C"
         bool overlayNowActive = vkBasalt::isInputBlocked();
         if (overlayNowActive && !g_overlayWasActive)
         {
-            if (!g_isOverlayPolling && real_XQueryKeymap)
-                real_XQueryKeymap(display, g_keymapAtOverlayOpen);
             Window r, c;
             int rx, ry, wx, wy;
             unsigned int msk;
@@ -186,23 +183,15 @@ extern "C"
 
         switch (event_return->type)
         {
+        // Key/button RELEASES always pass with their real keycode: a release can
+        // only clear the game's key state, never set it (F-005 round 11 - the
+        // at-open keymap snapshot was racy and neutralized the W release, which
+        // stuck the key). Presses and motion are neutralized.
         case KeyRelease:
-        {
-            unsigned char kc = event_return->xkey.keycode;
-            bool wasHeld = (kc < 256) && (g_keymapAtOverlayOpen[kc >> 3] & (1 << (kc & 7)));
-            if (wasHeld)
-            {
-                g_keymapAtOverlayOpen[kc >> 3] &= (char) ~(1 << (kc & 7)); // pass once
-                vkBasalt::Logger::debug("evt KeyRelease PASSTHROUGH kc=" + std::to_string(kc));
-                return;
-            }
-            neutralizeEvent(event_return);
-            vkBasalt::Logger::debug("evt KeyRelease NEUTRALIZED kc=" + std::to_string(kc));
+        case ButtonRelease:
             return;
-        }
         case KeyPress:
         case ButtonPress:
-        case ButtonRelease:
         case MotionNotify:
             neutralizeEvent(event_return);
             return;
