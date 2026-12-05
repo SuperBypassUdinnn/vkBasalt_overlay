@@ -248,6 +248,26 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19f: the cursor source is the SYNTHETIC core motion (the census settled it)
+
+Round-19e census (definitive, per-pid): game pid ev13=0/ev17=1352, explorer pid
+ev13=0/ev17=500 - **XI_RawMotion does not exist on ANY X connection in this
+setup**. Every camera delta ever observed came from SYNTHETIC core MotionNotify
+events: under XWayland pointer-lock (relative-mouse mode) the server cursor
+sprite is pinned (XQueryPointer static - the stuck-at-center cursor) while
+XWayland synthesizes core motion events whose coordinates MOVE. Those events
+flow to the game's window (discarded by the game's hooks while blocking) and to
+explorer's root-window selection (discarded since round 19) - and their
+pre-freeze coordinates are the only live position source.
+
+Fix: postProcessFetchedEvent's MotionNotify case captures the PRE-freeze
+x_root/y_root into g_overlayCursorX/Y atomics before neutralizing; the overlay
+(vkBasalt::overlayVirtualCursor) uses that position (clamped to the focused
+window) while blocking and resyncs to XQueryPointer while unblocked. The dead
+round-19c/d sources (postProcess cookie fetch, explorer cursor file) were
+removed; the round-19e hex dump was dropped (logger truncation) and the census
+kept.
+
 ### Round 19e: per-process GE census and shell dumps
 
 Round-19d session: `evt rawmotion cursor=` = 0 lines - the XGetEventData hook

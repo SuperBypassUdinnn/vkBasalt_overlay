@@ -99,11 +99,15 @@ static bool g_overlayWasActive = false;      // Previous frame's overlay-active 
 static int  g_frozenRootX = 0, g_frozenRootY = 0; // Last known position before overlay opened
 static int  g_frozenWinX  = 0, g_frozenWinY  = 0;
 
-// F-005 round 19d: the desktop-thread instance (explorer.exe) receives the
-// raw motion events and publishes the real pointer position for the overlay
-// (see input_blocker.cpp publishOverlayCursor). Throttled publishing keeps
-// the tmpfs writes at a sane rate.
-static std::atomic<uint64_t> s_cursorPublish{0};
+// F-005 round 19f: the overlay's virtual cursor, fed from the PRE-freeze
+// coordinates of the core motion events. Under XWayland pointer-lock the
+// server cursor is pinned (XQueryPointer is static) but the synthetic motion
+// events carry moving coordinates. Written by the event-pump thread, read by
+// the overlay render thread.
+static std::atomic<double> g_overlayCursorX{0.0};
+static std::atomic<double> g_overlayCursorY{0.0};
+static std::atomic<bool> g_overlayCursorValid{false};
+
 
 // F-005 round 19: the effective blocking gate - the local overlay state OR
 // the state published by the overlay instance in another process. wine's
@@ -234,24 +238,6 @@ extern "C"
         {
             unsigned char* b = (unsigned char*) event_return;
             uint16_t evtype = (uint16_t) b[8] | ((uint16_t) b[9] << 8);
-
-            // F-005 round 19e: sampled shell dump - ground truth for where the
-            // raw payload lives (cookie view vs wire body) per process.
-            {
-                static std::atomic<uint64_t> s_dump{0};
-                uint64_t dn = ++s_dump;
-                if (dn == 1 || dn % 200 == 0)
-                {
-                    char hex[128];
-                    for (int i = 0; i < 40; i++)
-                        snprintf(hex + i * 3, 4, "%02x", b[i]);
-                    vkBasalt::Logger::debug(
-                        "evt geshell pid=" + std::to_string((unsigned long) getpid()) +
-                        " cookie.evtype=" + std::to_string(event_return->xcookie.evtype) +
-                        " ext=" + std::to_string(event_return->xcookie.extension) +
-                        " b0..39=" + std::string(hex));
-                }
-            }
             bool rawType = (evtype == XI_RawMotion || evtype == XI_RawButtonPress ||
                             evtype == XI_RawButtonRelease || evtype == XI_RawKeyPress ||
                             evtype == XI_RawKeyRelease);
@@ -261,6 +247,7 @@ extern "C"
             bool looksLikeWire = b[1] != 0 && rawType &&
                                  deviceid >= 1 && deviceid <= 40 &&
                                  length >= 1 && length <= 40;
+
             if (looksLikeWire)
             {
                 double pre = 0;
@@ -286,6 +273,14 @@ extern "C"
         case KeyPress:
         case ButtonPress:
         case MotionNotify:
+            // F-005 round 19f: capture the PRE-freeze position for the
+            // overlay's virtual cursor. Under XWayland pointer-lock the
+            // server cursor is pinned (XQueryPointer is static) but these
+            // synthetic core motion events carry moving coordinates - they
+            // are the only live position source while blocking.
+            g_overlayCursorX.store(event_return->xmotion.x_root, std::memory_order_relaxed);
+            g_overlayCursorY.store(event_return->xmotion.y_root, std::memory_order_relaxed);
+            g_overlayCursorValid.store(true, std::memory_order_relaxed);
             neutralizeEvent(event_return);
             {
                 // F-005 diagnostics: verify the coordinate freeze actually applies
@@ -602,35 +597,15 @@ extern "C"
                 // the only place the true position exists while blocking; the
                 // overlay reads it from the shared cursor file.
                 int axis = 0;
-                double realX = 0.0, realY = 0.0;
-                bool haveX = false, haveY = false;
                 for (int b = 0; b < maskLen; b++)
                     for (unsigned char m = mask[b]; m; m >>= 1, axis++)
                     {
                         if (m & 1)
                         {
-                            if (axis == 0 && values) { realX = values[0]; haveX = true; }
-                            else if (axis == 1 && values) { realY = values[0]; haveY = true; }
-
                             if (values) values[axis] = 0.0;
                             if (rawValues) rawValues[axis] = 0.0;
                         }
                     }
-
-                if (haveX || haveY)
-                {
-                    uint64_t n = ++s_cursorPublish;
-                    if ((n & 7) == 1) // publish roughly every 8th event
-                        vkBasalt::publishOverlayCursor((int) realX, (int) realY);
-
-                    static std::atomic<uint64_t> s_log{0};
-                    uint64_t l = ++s_log;
-                    if (l == 1 || l % 200 == 0)
-                        vkBasalt::Logger::debug(
-                            "evt rawmotion cursor=(" + std::to_string((int) realX) +
-                            "," + std::to_string((int) realY) + ") seen=" +
-                            std::to_string(l));
-                }
             }
         }
 
@@ -1110,3 +1085,17 @@ extern "C"
     }
 
 } // extern "C"
+
+namespace vkBasalt
+{
+    // F-005 round 19f: the overlay reads the virtual cursor position captured
+    // from the pre-freeze core motion coordinates (see x11_hook.cpp).
+    bool overlayVirtualCursor(int* x, int* y)
+    {
+        if (!g_overlayCursorValid.load(std::memory_order_relaxed))
+            return false;
+        if (x) *x = (int) g_overlayCursorX.load(std::memory_order_relaxed);
+        if (y) *y = (int) g_overlayCursorY.load(std::memory_order_relaxed);
+        return true;
+    }
+}
