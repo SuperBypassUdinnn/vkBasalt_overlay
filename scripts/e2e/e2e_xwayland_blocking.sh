@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # e2e_xwayland_blocking.sh - E2E on the REAL XWayland session (F-005 round 11).
 #
-# Host: vkcube --use_xlib (a Vulkan app with Xlib input, like the game) with
+# Host: vkcube --wsi xlib (a Vulkan app with Xlib input, like the game) with
 # the layer preloaded. A LD_PRELOAD logger records every key event vkcube's
 # XNextEvent receives. While the overlay is open (End), injected keys that
 # reach vkcube = leak; only kc=255 events = blocking works.
@@ -30,13 +30,19 @@ export KEYLOG="$LOG/key.log"
 env DISPLAY="$DISPLAY" ENABLE_VKBASALT=1 VKBASALT_LOG_LEVEL=debug \
     VKBASALT_LOG_FILE="$LOG/vkbasalt.log" \
     LD_PRELOAD="$LAYER:$OUT/keylogger.so" \
-    vkcube --use_xlib >"$LOG/vkcube.log" 2>&1 &
+    vkcube --wsi xlib >"$LOG/vkcube.log" 2>&1 &
 HOST=$!
 sleep 4
 
-# Focus the vkcube window so injected keys are delivered to it
+# Focus: activate, then wait for a manual click as fallback (KWin focus
+# stealing prevention can block programmatic activation)
 WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --class vkcube | head -1)
 [ -n "$WID" ] && DISPLAY="$DISPLAY" xdotool windowactivate --sync "$WID" 2>/dev/null
+echo "[*] klik jendela vkcube sekali jika focus belum pindah (5 detik)..."
+sleep 5
+WID=$(DISPLAY="$DISPLAY" xdotool search --onlyvisible --class vkcube | head -1)
+act=$(DISPLAY="$DISPLAY" xdotool getactivewindow 2>/dev/null || echo none)
+[ "$act" = "$WID" ] && echo "[*] focus OK" || echo "[WARN] focus belum di vkcube (act=$act wid=$WID) - hasil mungkin inkonklusif"
 sleep 0.5
 
 mark() { echo "$(date +%s.%N) $1" >> "$LOG/key.log"; }
@@ -54,7 +60,7 @@ DISPLAY="$DISPLAY" xdotool keydown w; sleep 0.2; DISPLAY="$DISPLAY" xdotool keyu
 sleep 0.5
 kill "$HOST" 2>/dev/null; sleep 0.5; kill -9 "$HOST" 2>/dev/null
 
-echo "--- results ($mode) ---"
+echo "--- results (preloaded) ---"
 echo "keys received while blocking-on : $(awk '/MARKER blocking-on/,/MARKER blocking-off/' "$LOG/key.log" | grep -c 'KEY ')"
 echo "keys received after close       : $(awk '/MARKER after-close/,0' "$LOG/key.log" | grep -c 'KEY ')"
 echo "overlay toggles (layer log)     : $(grep -c 'toggle #' "$LOG/vkbasalt.log")"

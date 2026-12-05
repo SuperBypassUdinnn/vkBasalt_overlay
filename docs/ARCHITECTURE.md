@@ -142,7 +142,8 @@ diagnosing whether the game's Xlib calls actually flow through the interposition
 together with the overlay-visible (`vis`) and blocking (`blk`) states at fetch time.
 The XWayland E2E harness (`scripts/e2e/e2e_xwayland_blocking.sh`) runs `vkcube --use_xlib`
 as the host with a key-event logger on the real display, measuring the post-blocking
-stream the way the game would receive it.
+stream the way the game would receive it. KWin focus stealing prevention can block
+programmatic activation, so the harness verifies focus and pauses for a manual click.
 
 ## 7. Build & Packaging
 

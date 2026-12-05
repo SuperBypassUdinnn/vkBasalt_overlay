@@ -1,0 +1,107 @@
+vkBasalt info:  SettingsManager initialized
+vkBasalt info:  base config: /home/superbypassudin/.config/vkBasalt-overlay/vkBasalt.conf
+vkBasalt info:  overlayBlockInput = true
+vkBasalt info:  maxEffects = 10
+vkBasalt info:  autoApply = true
+vkBasalt info:  autoApplyDelay = 510
+vkBasalt info:  toggleKey = Home
+vkBasalt info:  reloadKey = F10
+vkBasalt info:  overlayKey = End
+vkBasalt info:  enableOnLaunch = true
+vkBasalt info:  depthCapture = off
+vkBasalt info:  showDebugWindow = false
+vkBasalt debug: detectCurrentApp: exe basename = vkcube
+vkBasalt info:  Detected app: vkcube
+vkBasalt info:  Using default config (no per-app association found)
+vkBasalt info:  config: /home/superbypassudin/.config/vkBasalt-overlay/configs/default.conf
+vkBasalt info:  cas = cas
+vkBasalt info:  effects = cas
+vkBasalt info:  current config: /home/superbypassudin/.config/vkBasalt-overlay/configs/default.conf
+vkBasalt debug: EffectRegistry: initialized 1 effects
+vkBasalt info:  X11/XCB Vulkan surface detected with WAYLAND_DISPLAY set - session: XWayland
+vkBasalt debug: device supports VK_KHR_swapchain_mutable_format
+vkBasalt debug: activating mutable_format
+vkBasalt debug: Found graphics capable queue
+vkBasalt debug: 50 44
+vkBasalt debug: format 44
+vkBasalt debug: EffectRegistry: initialized 1 effects from config (0 disabled)
+vkBasalt debug: fake image size: 1048576
+vkBasalt debug: fake image alignment: 1024
+vkBasalt debug: created fake swapchain images
+vkBasalt debug: creating effect 0: cas
+vkBasalt debug: in creating SimpleEffect
+vkBasalt debug: created input ImageViews
+vkBasalt debug: created ImageViews
+vkBasalt debug: created sampler
+vkBasalt debug: created descriptorSetLayouts
+vkBasalt debug: created descriptorPool
+vkBasalt debug: before allocating descriptor Sets
+vkBasalt debug: before writing descriptor Sets
+vkBasalt debug: before writing descriptor Sets
+vkBasalt debug: before writing descriptor Sets
+vkBasalt debug: selected effect count: 1
+vkBasalt debug: effect count: 1
+vkBasalt debug: allocated ComandBuffers 3 for swapchain 0x5621140eb7b0
+vkBasalt debug: before applying effect 0x562114263720
+vkBasalt debug: applying SimpleEffect to cb 0x562114282000
+vkBasalt debug: after the first pipeline barrier
+vkBasalt debug: before beginn renderpass
+vkBasalt debug: after beginn renderpass
+vkBasalt debug: after binding image sampler
+vkBasalt debug: after bind pipeliene
+vkBasalt debug: after draw
+vkBasalt debug: after end renderpass
+vkBasalt debug: after the second pipeline barrier
+vkBasalt debug: before applying effect 0x562114263720
+vkBasalt debug: applying SimpleEffect to cb 0x562114290de0
+vkBasalt debug: after the first pipeline barrier
+vkBasalt debug: before beginn renderpass
+vkBasalt debug: after beginn renderpass
+vkBasalt debug: after binding image sampler
+vkBasalt debug: after bind pipeliene
+vkBasalt debug: after draw
+vkBasalt debug: after end renderpass
+vkBasalt debug: after the second pipeline barrier
+vkBasalt debug: before applying effect 0x562114263720
+vkBasalt debug: applying SimpleEffect to cb 0x562114294420
+vkBasalt debug: after the first pipeline barrier
+vkBasalt debug: before beginn renderpass
+vkBasalt debug: after beginn renderpass
+vkBasalt debug: after binding image sampler
+vkBasalt debug: after bind pipeliene
+vkBasalt debug: after draw
+vkBasalt debug: after end renderpass
+vkBasalt debug: after the second pipeline barrier
+vkBasalt debug: wrote CommandBuffers
+vkBasalt debug: created semaphores
+vkBasalt debug: 0 written commandbuffer 0x562114282000
+vkBasalt debug: 1 written commandbuffer 0x562114290de0
+vkBasalt debug: 2 written commandbuffer 0x562114294420
+vkBasalt debug: before applying effect 0x5621142ab070
+vkBasalt debug: before applying effect 0x5621142ab070
+vkBasalt debug: before applying effect 0x5621142ab070
+vkBasalt debug: 0 written commandbuffer 0x5621142ab120
+vkBasalt debug: 1 written commandbuffer 0x5621142b0c20
+vkBasalt debug: 2 written commandbuffer 0x5621142b6b30
+vkBasalt debug: ImGui Vulkan functions loaded
+vkBasalt debug: ImGui Vulkan backend initialized
+vkBasalt info:  ImGui overlay initialized
+vkBasalt debug: Input blocking initialized (ImGui-based)
+vkBasalt info:  hot-reload initialized, config: /home/superbypassudin/.config/vkBasalt-overlay/configs/default.conf
+vkBasalt debug: X11 keyboard support initialized
+vkBasalt debug: x11_hook XQueryKeymap calls=1 blocking=no
+vkBasalt debug: x11_hook XQueryKeymap calls=500 blocking=no
+vkBasalt debug: overlay key edge detected (F-005 D1 instrumentation)
+vkBasalt debug: toggle #1 -> visible=true (F-005 D1 instrumentation)
+vkBasalt debug: Input blocking requested
+vkBasalt debug: Game cursor hidden
+vkBasalt debug: Keyboard input initialized successfully (X11/XWayland)
+vkBasalt debug: XFixes extension available for cursor hiding
+vkBasalt debug: System cursor hidden (XFixes)
+vkBasalt debug: Input blocking active (hook-based; cursor hidden)
+vkBasalt debug: x11_hook XQueryPointer calls=1 blocking=yes
+vkBasalt info:  Diagnostics: No GPU sysfs interface found
+vkBasalt debug: x11_hook XQueryKeymap calls=1000 blocking=yes
+vkBasalt debug: x11_hook XNextEvent calls=1 blocking=yes
+vkBasalt debug: x11_hook XGetEventData calls=1 blocking=yes
+vkBasalt debug: x11_hook XQueryKeymap calls=1500 blocking=yes
