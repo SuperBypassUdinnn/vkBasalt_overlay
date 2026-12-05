@@ -137,7 +137,8 @@ neutralized), including XI2 GenericEvents with their post-filter raw detail; the
 overlay's one-shot key flags (including Up/Down) are reset every frame after being fed
 to ImGui. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
-diagnosing whether the game's Xlib calls actually flow through the interpositions.
+diagnosing whether the game's Xlib calls actually flow through the interpositions,
+together with the overlay-visible (`vis`) and blocking (`blk`) states at fetch time.
 
 ## 7. Build & Packaging
 

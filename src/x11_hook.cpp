@@ -179,6 +179,8 @@ extern "C"
                 " kc=" + std::to_string(event_return->xkey.keycode) +
                 " via=" + via +
                 " bypass=" + (g_isOverlayPolling ? "1" : "0") +
+                " vis=" + (vkBasalt::isOverlayActive() ? "1" : "0") +
+                " blk=" + (vkBasalt::isInputBlocked() ? "1" : "0") +
                 " tid=" + std::to_string((unsigned long) syscall(SYS_gettid)) + extra);
         }
 
