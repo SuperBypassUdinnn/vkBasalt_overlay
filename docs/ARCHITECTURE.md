@@ -132,9 +132,10 @@ Pointer behavior while the overlay is open: `XWarpPointer` from the game is a no
 report the frozen overlay-open snapshot (relative-delta cameras stop), and raw
 key/button PRESSES are zeroed while their RELEASES pass through so the game's
 raw-input key state clears (key-stuck prevention). While blocking is active every
-fetched key event is traced to the log (type, keycode, pass-through vs neutralized),
-including XI2 GenericEvents with their post-filter raw detail; the overlay's one-shot
-key flags (including Up/Down) are reset every frame after being fed to ImGui. Throttled per-hook call counters
+fetched key event is traced to the log (type, keycode, fetching hook, pass-through vs
+neutralized), including XI2 GenericEvents with their post-filter raw detail; the
+overlay's one-shot key flags (including Up/Down) are reset every frame after being fed
+to ImGui. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
 diagnosing whether the game's Xlib calls actually flow through the interpositions.
 
