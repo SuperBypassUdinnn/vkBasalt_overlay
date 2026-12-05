@@ -248,6 +248,26 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19b: overlay cursor under pointer lock (follow-up to the round-19 fix)
+
+Round-19 verification: the CAMERA IS BLOCKED (the root-cause fix works). One
+follow-up: the overlay cursor stays pinned at the window center while blocking.
+
+Cause: Genshin runs in XWayland pointer-lock (relative-mouse) mode - that is
+why the camera rode the raw events at all. Under the lock the X server cursor
+sprite is pinned at the lock point (window center), so XQueryPointer returns a
+static position - and the overlay's cursor source IS XQueryPointer (on its own
+connection, bypassed). Before round 19 the cursor appeared to move only
+because explorer's unblocked instance was forwarding the deltas into the
+session.
+
+Fix: the overlay's own connection now also selects XI_RawMotion; getMouseState
+drains the raw motion events (mask-safe valuator iteration), accumulates their
+deltas into a virtual cursor, seeds it at the pinned position when blocking
+starts, clamps it to the focused window geometry, and returns it as the
+overlay cursor while blocking. While unblocked the virtual cursor resyncs to
+the real position every frame. Harness regression: pass.
+
 ### Round 19: ROOT CAUSE - the desktop thread (explorer.exe) has its own layer instance
 
 Round-18b (shell wire-body neutralization) did NOT stop the leak, and the
