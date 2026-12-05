@@ -248,6 +248,28 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 17: file-captured wine trace - the X11 side is FULLY silent (branch diag/F-005-state-trace)
+
+Round-16b session with `WINEDEBUG=+timestamp,+msg,+mouse` captured to a file:
+
+- The wine trace holds 1067 WM_MOUSEMOVE and 4502 WM_INPUT messages with REAL,
+  CONTINUOUSLY MOVING coordinates (lp 907,518 -> 902,511 -> 894,509 -> ...).
+- `trace:mouse` count in the whole file: ZERO. wine's winex11 side (X11DRV_Motion,
+  X11DRV_RawMotion, map_event_coords, GetCursorPos) generated NO mouse input
+  during the entire traced session - not even with the overlay closed.
+- Layer instruments confirm: 500 payload fetches while blocking were ALL raw
+  keys (evtype 17, W auto-repeat); raw motion count = 0; XQueryPointer
+  non-bypass calls = 0; core motion discarded.
+
+Conclusion: the camera deltas NEVER pass through wine's X11 input path. The
+WM_MOUSEMOVE/WM_INPUT stream is produced from the Windows side of the game
+process - a module calling SendInput-class APIs (candidate: an injected DLL such
+as Steam's GameOverlayRenderer, or the game's own input middleware), or a
+direct evdev reader. Round 17 adds open64/openat64 hooks (glibc asm-renames
+open/openat to the 64-bit names, so wine's LFS callers bind to those) that log
+any open of /dev/input/* or /dev/hidraw*, and the next session runs with
++loaddll to reveal injected DLLs. Harness regression: pass.
+
 ### Round 16: instrumentation round (branch diag/F-005-state-trace)
 
 Round-15 test: camera STILL leaked, keyboard blocked. Session ground truth with

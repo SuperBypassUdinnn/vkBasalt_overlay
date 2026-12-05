@@ -4,7 +4,9 @@
 #include <X11/Xlib.h>
 #include <xcb/xcb.h>
 #include <atomic>
+#include <cstdarg>
 #include <cstdint>
+#include <fcntl.h>
 #include <dlfcn.h>
 #include <cstring>
 #include <sys/syscall.h>
@@ -876,6 +878,83 @@ extern "C"
         void* reply = real_xcb_wait_for_reply(connection, request, error);
         postProcessXcbReply(reply, "xcb_wait_for_reply");
         return reply;
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // open/openat diagnostics (F-005 round 17).
+    //
+    // Round 16 proved wine's X11 side generates ZERO mouse input while the
+    // game receives WM_MOUSEMOVE/WM_INPUT with real moving coordinates, so the
+    // camera deltas enter outside the X11 event stream. A direct evdev/hidraw
+    // reader inside the game process (anti-cheat, injected DLL) would open
+    // /dev/input/event* or /dev/hidraw*; this hook makes those opens visible
+    // in the layer log. Pure diagnostics: the call passes through untouched.
+    static bool isInputDevicePath(const char* path)
+    {
+        return path && (std::strncmp(path, "/dev/input", 10) == 0 ||
+                        std::strncmp(path, "/dev/hidraw", 11) == 0);
+    }
+
+    static void logInputDeviceOpen(const char* path, int fd)
+    {
+        static std::atomic<uint64_t> s_open{0};
+        uint64_t n = ++s_open;
+        if (n == 1 || n % 100 == 0)
+            vkBasalt::Logger::debug(
+                "open input-device path=" + std::string(path) +
+                " fd=" + std::to_string(fd) +
+                " opens=" + std::to_string(n) +
+                " tid=" + std::to_string((unsigned long) syscall(SYS_gettid)));
+    }
+
+    typedef int (*openat_ptr)(int, const char*, int, ...);
+    typedef int (*open_ptr)(const char*, int, ...);
+
+    static open_ptr real_open64 = nullptr;
+    static openat_ptr real_openat64 = nullptr;
+
+    // glibc's headers carry `open`/`openat` under an __asm__ rename to the
+    // 64-bit names (any literal definition in this TU would emit open64/
+    // openat64 and collide), and wine builds with _FILE_OFFSET_BITS=64, so the
+    // 64-bit symbols are the ones every wine-side caller binds to.
+    XHOOK_EXPORT int openat64(int dirfd, const char* pathname, int flags, ...)
+    {
+        if (!real_openat64)
+            real_openat64 = (openat_ptr) dlsym(RTLD_NEXT, "openat64");
+
+        mode_t mode = 0;
+        if (flags & (O_CREAT | O_TMPFILE))
+        {
+            va_list args;
+            va_start(args, flags);
+            mode = (mode_t) va_arg(args, int);
+            va_end(args);
+        }
+
+        int fd = real_openat64(dirfd, pathname, flags, mode);
+        if (isInputDevicePath(pathname))
+            logInputDeviceOpen(pathname, fd);
+        return fd;
+    }
+
+    XHOOK_EXPORT int open64(const char* pathname, int flags, ...)
+    {
+        if (!real_open64)
+            real_open64 = (open_ptr) dlsym(RTLD_NEXT, "open64");
+
+        mode_t mode = 0;
+        if (flags & (O_CREAT | O_TMPFILE))
+        {
+            va_list args;
+            va_start(args, flags);
+            mode = (mode_t) va_arg(args, int);
+            va_end(args);
+        }
+
+        int fd = real_open64(pathname, flags, mode);
+        if (isInputDevicePath(pathname))
+            logInputDeviceOpen(pathname, fd);
+        return fd;
     }
 
 } // extern "C"

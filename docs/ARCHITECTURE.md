@@ -145,7 +145,9 @@ diagnostics (F-005 round 16): `XGetEventData` logs per-type counters for the pay
 fetches (rawmotion/rawkey/other), raw-motion events log EVERY occurrence with pre-
 and post-neutralization values, and `XQueryPointer` (single-source gate, like every
 other hook) logs its returned coordinates against the frozen snapshot - any mismatch
-in the session log pinpoints the still-leaking path. The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
+in the session log pinpoints the still-leaking path. Round 17 added open64/openat64
+hooks that log any process open of `/dev/input/*` or `/dev/hidraw*` (glibc asm-renames
+open/openat to the 64-bit names, so wine's LFS callers bind to those symbols). The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
 F3 Shaders, F4 Diagnostics) and Esc to re-focus the current tab (resets nav and
 exits a focused list). The `input_blocker` state (`shouldBlock`) persists across
 settings re-initialization — resetting it there silently disengaged blocking while
