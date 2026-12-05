@@ -248,6 +248,23 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19d: the cursor source is the desktop-thread instance itself
+
+Round-19c session: the overlay cursor DISAPPEARED and `evt rawmotion-ge` = 0 -
+raw motion GEs never reach postProcessFetchedEvent in the game process (the
+round-19c source assumption was wrong again). Combined with filter_event
+accepting every xinput2 GE, the conclusion: the game's connection does not
+receive XI_RawMotion at all - the desktop-thread instance (explorer.exe) is
+the one that receives (and forwards) them.
+
+Fix: the XGetEventData hook now captures the real pointer position BEFORE
+zeroing the payload (the camera fix stays intact) and publishes it to
+`$XDG_RUNTIME_DIR/vkbasalt-block.cursor` ([magic, x, y], tmp+rename, throttled
+to every 8th event). mouse_input.cpp reads that file while blocking, clamps to
+the focused window, and uses it as the overlay cursor. The last position
+staying valid when the mouse stops is correct behavior. The dead round-19c
+postProcess fetch block was removed.
+
 ### Round 19c: overlay cursor from the game-connection raw motion (round 19b reverted)
 
 Round-19b verification: the camera stays blocked, but the overlay cursor is

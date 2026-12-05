@@ -107,14 +107,15 @@ namespace vkBasalt
             state.rightButton = mask & Button3Mask;
         }
 
-        // F-005 round 19c: while blocking, the game's pointer lock pins the X
-        // server cursor, so XQueryPointer returns a static position. The layer
-        // accumulates the real pointer position from the raw motion events on
-        // the game's own connection; use it for the overlay cursor instead.
+        // F-005 round 19d: while blocking, the game's pointer lock pins the X
+        // server cursor, so XQueryPointer returns a static position. The
+        // desktop-thread instance publishes the real pointer position (read
+        // from the raw motion events before they are neutralized); use it for
+        // the overlay cursor instead.
         if (vkBasalt::isInputBlocked() && queryResult)
         {
             int vx = 0, vy = 0;
-            if (vkBasalt::overlayVirtualCursor(&vx, &vy))
+            if (vkBasalt::publishedOverlayCursor(&vx, &vy))
             {
                 int ox = 0, oy = 0;
                 Window childAt = None;

@@ -152,4 +152,50 @@ namespace vkBasalt
         if (rootY) *rootY = s_cache.rootY;
         return s_cache.blocked;
     }
+
+    // F-005 round 19d: the desktop-thread instance (explorer.exe) receives the
+    // raw motion events the game's connection never sees. It accumulates the
+    // real pointer position and publishes it here; the overlay reads it while
+    // blocking (its XQueryPointer is pinned by the game's pointer lock). The
+    // last position stays valid indefinitely: when the mouse stops, the cursor
+    // simply rests where it is.
+    static constexpr unsigned int kCursorMagic = 0x564B4331u; // "VKC1"
+
+    void publishOverlayCursor(int x, int y)
+    {
+        const std::string path = stateFilePath() + ".cursor";
+        const std::string tmp = path + ".tmp";
+
+        FILE* f = fopen(tmp.c_str(), "wb");
+        if (!f)
+            return;
+
+        unsigned int record[3] = {kCursorMagic, (unsigned int) x, (unsigned int) y};
+        size_t written = fwrite(record, sizeof(record), 1, f);
+        fclose(f);
+
+        if (written != 1 || rename(tmp.c_str(), path.c_str()) != 0)
+            unlink(tmp.c_str());
+    }
+
+    bool publishedOverlayCursor(int* x, int* y)
+    {
+        const std::string path = stateFilePath() + ".cursor";
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f)
+            return false;
+
+        unsigned int record[3] = {0, 0, 0};
+        bool ok = fread(record, sizeof(record), 1, f) == 1 &&
+                  record[0] == kCursorMagic;
+        fclose(f);
+
+        if (ok)
+        {
+            // signed wrap is intentional: explorer may publish negative coords
+            *x = (int) record[1];
+            *y = (int) record[2];
+        }
+        return ok;
+    }
 }
