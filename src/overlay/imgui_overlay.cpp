@@ -528,6 +528,15 @@ namespace vkBasalt
         if (keyboard.right) { io.AddKeyEvent(ImGuiKey_RightArrow, true); io.AddKeyEvent(ImGuiKey_RightArrow, false); }
         if (keyboard.up) { io.AddKeyEvent(ImGuiKey_UpArrow, true); io.AddKeyEvent(ImGuiKey_UpArrow, false); }
         if (keyboard.down) { io.AddKeyEvent(ImGuiKey_DownArrow, true); io.AddKeyEvent(ImGuiKey_DownArrow, false); }
+
+        // F1-F4: jump between docked overlay windows (tabs); focusing the window
+        // also resets its nav, which doubles as "exit this list" (F-005 round 8).
+        if (keyboard.f1) ImGui::SetWindowFocus("Effects");
+        if (keyboard.f2) ImGui::SetWindowFocus("Settings");
+        if (keyboard.f3) ImGui::SetWindowFocus("Shaders");
+        if (keyboard.f4) ImGui::SetWindowFocus("Diagnostics");
+        // Esc: drop focused list back to the window root so arrows can leave it
+        if (keyboard.esc) ImGui::SetWindowFocus(nullptr);
         if (keyboard.home) { io.AddKeyEvent(ImGuiKey_Home, true); io.AddKeyEvent(ImGuiKey_Home, false); }
         if (keyboard.end) { io.AddKeyEvent(ImGuiKey_End, true); io.AddKeyEvent(ImGuiKey_End, false); }
 

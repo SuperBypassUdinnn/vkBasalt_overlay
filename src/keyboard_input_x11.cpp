@@ -30,6 +30,11 @@ namespace vkBasalt
     static bool rightPressed = false;
     static bool upPressed = false;
     static bool downPressed = false;
+    static bool escPressed = false;
+    static bool f1Pressed = false;
+    static bool f2Pressed = false;
+    static bool f3Pressed = false;
+    static bool f4Pressed = false;
     static bool homePressed = false;
     static bool endPressed = false;
 
@@ -179,6 +184,11 @@ namespace vkBasalt
         else if (keysym == XK_Down) downPressed = true;
         else if (keysym == XK_Home) homePressed = true;
         else if (keysym == XK_End) endPressed = true;
+        else if (keysym == XK_Escape) escPressed = true;
+        else if (keysym == XK_F1) f1Pressed = true;
+        else if (keysym == XK_F2) f2Pressed = true;
+        else if (keysym == XK_F3) f3Pressed = true;
+        else if (keysym == XK_F4) f4Pressed = true;
         else
         {
             // Check shifted state (from event state or keyboard query)
@@ -249,6 +259,11 @@ namespace vkBasalt
         state.down = downPressed;
         state.home = homePressed;
         state.end = endPressed;
+        state.esc = escPressed;
+        state.f1 = f1Pressed;
+        state.f2 = f2Pressed;
+        state.f3 = f3Pressed;
+        state.f4 = f4Pressed;
 
         // Reset accumulators
         typedCharsAccumulator.clear();
@@ -262,6 +277,11 @@ namespace vkBasalt
         downPressed = false;
         homePressed = false;
         endPressed = false;
+        escPressed = false;
+        f1Pressed = false;
+        f2Pressed = false;
+        f3Pressed = false;
+        f4Pressed = false;
 
         return state;
     }

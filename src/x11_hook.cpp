@@ -5,6 +5,8 @@
 #include <atomic>
 #include <dlfcn.h>
 #include <cstring>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 // F-005 diagnostics: per-hook invocation counters (throttled log). They prove
 // whether the game's (wine's) Xlib calls actually flow through the interposed
@@ -100,8 +102,10 @@ void neutralizeEvent(XEvent* event)
 {
     if (event->type == KeyPress || event->type == KeyRelease)
     {
-        // keycode 0 → NoSymbol; Wine will process it and move on safely
-        event->xkey.keycode = 0;
+        // Remap to keycode 255 (unmapped in X): keycode 0 proved UNSAFE - wine's
+        // XkbKeycodeToKeysym(0) reads out of bounds and produced real keysyms
+        // (F-005 round 8: the game still reacted to "neutralized" events).
+        event->xkey.keycode = 255;
         event->xkey.state   = 0;
     }
     else if (event->type == ButtonPress || event->type == ButtonRelease)
@@ -168,11 +172,13 @@ extern "C"
             std::string extra;
             if (isGen && event_return->xcookie.data)
                 extra = " rawdetail=" + std::to_string(
-                    static_cast<int*>(event_return->xcookie.data)[10]); // XIRawEvent.detail @48
+                    static_cast<int*>(event_return->xcookie.data)[12]); // XIRawEvent.detail @48
             vkBasalt::Logger::debug(
                 "evt t=" + std::to_string(event_return->type) +
                 " ev=" + std::to_string(event_return->xcookie.evtype) +
-                " kc=" + std::to_string(event_return->xkey.keycode) + extra);
+                " kc=" + std::to_string(event_return->xkey.keycode) +
+                " bypass=" + (g_isOverlayPolling ? "1" : "0") +
+                " tid=" + std::to_string((unsigned long) syscall(SYS_gettid)) + extra);
         }
 
         switch (event_return->type)

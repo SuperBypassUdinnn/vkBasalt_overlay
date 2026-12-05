@@ -120,6 +120,10 @@ overlay-open pass through once so the game clears its key state (key-stuck preve
 `XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
 cameras stop while the overlay is open. The ImGui overlay enables
 `NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable.
+Neutralized key events remap to keycode 255 (unmapped) — keycode 0 is unsafe because
+wine's XkbKeycodeToKeysym(0) reads out of bounds and produced real keysyms (F-005
+round 8). The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
+F3 Shaders, F4 Diagnostics) and Esc to drop a focused list back to the window root.
 Pointer behavior while the overlay is open: `XWarpPointer` from the game is a no-op
 (the game re-centers the cursor every frame), `XQueryPointer` and core `MotionNotify`
 report the frozen overlay-open snapshot (relative-delta cameras stop), and raw
