@@ -8,3 +8,4 @@ imgui.ini
 build-debug.sh
 .cache/
 scripts/e2e/out/
+scripts/e2e/out-xwayland/
