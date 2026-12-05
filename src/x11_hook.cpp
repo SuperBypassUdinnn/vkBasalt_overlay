@@ -408,26 +408,25 @@ extern "C"
         if (!raw)
             return result;
 
-        // F-005 round 16: record WHICH event types wine actually fetches the
-        // payload for while blocking, and the post-neutralization first value.
-        // Decides whether the raw-event path is the camera leak at all.
+        // F-005 round 16: per-type counters for the payload fetches (sampled
+        // tracing missed the raw-motion question twice), and RAW MOTION events
+        // are logged EVERY time with pre/post values so the session proves
+        // both delivery and neutralization unambiguously.
         {
-            static std::atomic<uint64_t> s_ge{0};
+            static std::atomic<uint64_t> s_ge{0}, s_geRawMotion{0}, s_geRawKey{0}, s_geOther{0};
             uint64_t n = ++s_ge;
-            if (n == 1 || n % 200 == 0)
-            {
-                int deviceid = 0;
-                double v0 = 0.0;
-                double* values = nullptr;
-                std::memcpy(&deviceid, raw + 48, sizeof(deviceid)); // XIRawEvent.deviceid
-                std::memcpy(&values, raw + 80, sizeof(values));     // XIValuatorState.values
-                if (values)
-                    v0 = values[0];
+            const char* bucket = "other";
+            if (cookie->evtype == XI_RawMotion)      { ++s_geRawMotion; bucket = "rawmotion"; }
+            else if (cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawKeyRelease)
+                                                     { ++s_geRawKey; bucket = "rawkey"; }
+            else                                     { ++s_geOther; }
+            if (n % 500 == 0)
                 vkBasalt::Logger::debug(
-                    "evt geteventdata evtype=" + std::to_string(cookie->evtype) +
-                    " deviceid=" + std::to_string(deviceid) +
-                    " values[0]=" + std::to_string(v0));
-            }
+                    "evt geteventdata calls=" + std::to_string(n) +
+                    " rawmotion=" + std::to_string(s_geRawMotion.load()) +
+                    " rawkey=" + std::to_string(s_geRawKey.load()) +
+                    " other=" + std::to_string(s_geOther.load()));
+            (void) bucket;
         }
 
         if (cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawButtonPress)
@@ -459,6 +458,7 @@ extern "C"
             std::memcpy(&rawValues, raw + kRawValuesOffset, sizeof(rawValues));
             if (mask && maskLen > 0 && maskLen <= 64)
             {
+                double pre0 = values ? values[0] : 0.0;
                 int axis = 0;
                 for (int b = 0; b < maskLen; b++)
                     for (unsigned char m = mask[b]; m; m >>= 1, axis++)
@@ -469,6 +469,14 @@ extern "C"
                             if (rawValues) rawValues[axis] = 0.0;
                         }
                     }
+                // F-005 round 16: EVERY raw motion event is logged with its
+                // pre- and post-neutralization x value - no sampling gaps.
+                int deviceid = 0;
+                std::memcpy(&deviceid, raw + 48, sizeof(deviceid)); // XIRawEvent.deviceid
+                vkBasalt::Logger::debug(
+                    "evt rawmotion deviceid=" + std::to_string(deviceid) +
+                    " pre[0]=" + std::to_string(pre0) +
+                    " post[0]=" + std::to_string(values ? values[0] : 0.0));
             }
         }
 

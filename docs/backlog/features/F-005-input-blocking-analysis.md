@@ -248,6 +248,33 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 16: instrumentation round (branch diag/F-005-state-trace)
+
+Round-15 test: camera STILL leaked, keyboard blocked. Session ground truth with
+the round-16 instruments:
+
+- `dlsym interposed: XGetEventData (lookups=1)` - the scoped-lookup interception
+  ENGAGED; wine fetched 500+ payloads through our XGetEventData hook while
+  blocking.
+- BUT: every sampled payload was evtype 17 (raw KEY, W auto-repeat). NO
+  evtype 13 (raw motion) samples at all.
+- XQueryPointer: ZERO non-bypass calls while blocking (the 500-counter was the
+  overlay's own polling) - wine's GetCursorPos never runs during blocking.
+- Core motion events arrive and are discarded (vis=1 blk=1 on every sample).
+- WINEDEBUG=+mouse produced ZERO journal lines all day despite mouse.c having
+  hot-path TRACEs (pos/pointer-at/warped) - journald capture is unreliable for
+  this volume; the next session captures wine stderr to a FILE via a
+  `sh -c 'exec "$@" 2>/tmp/wine-trace.log' sh %command%` launch wrapper.
+
+Conclusion so far: no pointer data reaches wine through ANY monitored X11 path
+while blocking, yet the camera rotates. Remaining hypothesis: the input enters
+from the Windows side (a module inside the game process calling SendInput-class
+APIs, invisible to X11 hooks). Instruments added for the decisive session:
+XGetEventData per-type counters (rawmotion/rawkey/other, every 500 calls) and
+ALWAYS-on raw-motion logging with pre/post values; wine side captured with
+`WINEDEBUG=+timestamp,+msg,+mouse` (+msg shows WM_MOUSEMOVE/WM_INPUT delivered
+to the game with values).
+
 ### Round 15: dlsym-scoped-lookup bypass closed (IMPLEMENTED, branch diag/F-005-state-trace)
 
 Round-14 test result: camera STILL leaked, keyboard still blocked. The session
