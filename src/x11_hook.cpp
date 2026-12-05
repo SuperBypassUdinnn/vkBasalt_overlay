@@ -133,6 +133,10 @@ void neutralizeEvent(XEvent* event)
 extern "C"
 {
 
+    // Forward declaration: the XI2 raw wire-body neutralizer is defined with
+    // the xcb hooks below and shared by the Xlib shell path (F-005 round 18).
+    static void neutralizeXcbRawBody(unsigned char* buf, size_t cap);
+
     // Shared post-processing for every fetched event (called by all event hooks).
     // - On overlay open: snapshot the live keymap (keys held at open).
     // - While blocking: presses are neutralized; KeyReleases of keys that were held
@@ -187,6 +191,41 @@ extern "C"
 
         switch (event_return->type)
         {
+        // GenericEvent - F-005 round 18: this wine reads the XI2 raw payload
+        // directly from the shell wire body (2254 GEs dispatched while the
+        // XGetEventData hook counted ZERO raw-motion fetches; WM_INPUT flowed
+        // at 200/s with no core motion dispatched). Neutralize the wire body
+        // exactly like the xcb path. Self-gating: on the wire, byte 1 is the
+        // extension opcode (nonzero); in the xcookie view it is 0, so the
+        // mangled cookie shell can never match.
+        case 35:
+        {
+            unsigned char* b = (unsigned char*) event_return;
+            uint16_t evtype = (uint16_t) b[8] | ((uint16_t) b[9] << 8);
+            bool rawType = (evtype == XI_RawMotion || evtype == XI_RawButtonPress ||
+                            evtype == XI_RawButtonRelease || evtype == XI_RawKeyPress ||
+                            evtype == XI_RawKeyRelease);
+            uint32_t length = 0;
+            std::memcpy(&length, b + 4, sizeof(length));
+            uint16_t deviceid = (uint16_t) b[10] | ((uint16_t) b[11] << 8);
+            bool looksLikeWire = b[1] != 0 && rawType &&
+                                 deviceid >= 1 && deviceid <= 40 &&
+                                 length >= 1 && length <= 40;
+            if (looksLikeWire)
+            {
+                double pre = 0;
+                std::memcpy(&pre, b + 40, 8);
+                neutralizeXcbRawBody(b, sizeof(XEvent));
+                static std::atomic<uint64_t> s_shellGe{0};
+                uint64_t n = ++s_shellGe;
+                if (evtype == XI_RawMotion || n == 1 || n % 200 == 0)
+                    vkBasalt::Logger::debug(
+                        "evt shellge evtype=" + std::to_string(evtype) +
+                        " deviceid=" + std::to_string(deviceid) +
+                        " v@40=" + std::to_string(pre) + " (pre-neutralize)");
+            }
+            return;
+        }
         // Key/button RELEASES always pass with their real keycode: a release can
         // only clear the game's key state, never set it (F-005 round 11 - the
         // at-open keymap snapshot was racy and neutralized the W release, which

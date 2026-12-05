@@ -248,7 +248,33 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
-### Round 17b: ROOT CAUSE IDENTIFIED - xalia (proton-cachyos) injects the mouse
+### Round 18: the shell wire body - wine reads the raw payload WITHOUT XGetEventData
+
+Round-18 session (xalia disabled and VERIFIED absent, GameOverlayRenderer not
+loaded): the camera STILL leaked. `+event` (added after the earlier capture
+used only +mouse) proved the previous "X11 side is silent" conclusion WRONG:
+
+- 2254 GenericEvents and 214 MotionNotify events WERE dispatched by wine's
+  event.c (`call_event_handler` - the "205" numbers are serials, not line
+  numbers).
+- Per-second correlation found the smoking pattern: seconds with
+  `WM_INPUT=150-244/s, WM_MOUSEMOVE=0, MotionNotify=0` - pure RELATIVE input
+  (the X11DRV_RawMotion signature), i.e. XI2 raw motion events flowing into
+  wine's raw-input path.
+- The layer counters for the same window: XGetEventData raw-motion fetches = 0.
+
+Conclusion: this wine reads the XI2 raw payload DIRECTLY FROM THE XEVENT SHELL
+wire body - the round-14 analysis ("the shell does not preserve the wire") was
+memory-based and wrong; the +mouse-only capture hid the X11 dispatch entirely.
+
+Fix (round 18b): postProcessFetchedEvent now neutralizes the wire body of
+type-35 events (detail @16, flags @24, valuator values region) via the same
+neutralizeXcbRawBody helper the xcb hooks use, gated on strong wire evidence
+(extension opcode byte 1 nonzero - 0 in the xcookie view - plus evtype/deviceid/
+length sanity) so the mangled cookie shell can never match. An always-on trace
+logs every raw-motion shell event with its pre-neutralization value at @40.
+
+### Round 17b: xalia (proton-cachyos) suspected and RULED OUT as the sole cause
 
 Round-17 session: zero /dev/input or /dev/hidraw opens in the game process (no
 direct evdev reader), but +loaddll exposed **xalia.exe** - a .NET app bundled
@@ -260,18 +286,10 @@ gudl script with send_key/send-mouse actions. A gamepad is connected
 proton (line ~2270): xalia is ENABLED BY DEFAULT (`PROTON_USE_XALIA=1` unless
 `noxalia` is in compat_config or `PROTON_USE_XALIA=0` in the environment).
 
-The camera-leak chain, fully explained: xalia's SDL reads the real mouse (in its
-own process, invisible to the layer's interposition), then re-injects it into
-the wine session through Windows-side input APIs (SendInput -> NtUserSend-
-HardwareInput -> hardware queue), which never becomes an X11 event. That is why
-every X11-level neutralization was bypassed for the camera while keyboard
-(read through the X11 event path) stayed blocked, and why the game's WM_MOUSEMOVE
-stream carried real moving coordinates with a completely silent X11 side.
-
-Fix: launch option `PROTON_USE_XALIA=0` for the game (Genshin has native gamepad
-support, so the bridge's loss is minimal). Verification: with xalia disabled the
-only mouse path into the game is X11 - which every hook covers - so the camera
-must stop rotating while the overlay is open.
+Disabling it (`PROTON_USE_XALIA=0`, verified: the process never ran) did NOT
+stop the camera leak - so xalia is at most a secondary contributor, not the
+root cause. Round 18 found the actual path (see below): wine reads the XI2 raw
+payload from the XEvent shell wire body, bypassing XGetEventData.
 
 ### Round 17: file-captured wine trace - the X11 side is FULLY silent (branch diag/F-005-state-trace)
 

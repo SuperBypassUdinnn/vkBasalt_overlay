@@ -140,7 +140,10 @@ family. Core presses are neutralized (keycode 255 / button 0), core motion is fr
 to the overlay-open snapshot, XI2 raw payloads (evtype 13/15/16/17/18) have detail,
 flags and valuator values zeroed in the wire buffer (total wire size = 32 + length*4),
 and QueryPointer replies (response_type 38) have their pointer position frozen. The
-per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. Leak
+per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. Type-35
+GenericEvents in the Xlib path are neutralized the same way inside the XEvent shell
+wire body (this wine reads the raw payload directly from the shell - XGetEventData is
+bypassed for raw motion; F-005 round 18). Leak
 diagnostics (F-005 round 16): `XGetEventData` logs per-type counters for the payload
 fetches (rawmotion/rawkey/other), raw-motion events log EVERY occurrence with pre-
 and post-neutralization values, and `XQueryPointer` (single-source gate, like every
