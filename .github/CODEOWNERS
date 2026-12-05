@@ -1,0 +1,15 @@
+# Review ownership routing
+# Default: repository owner reviews everything not matched below.
+*                                       @SuperBypassUdinnn
+
+# Governance and contracts
+/AGENTS.md                              @SuperBypassUdinnn
+/CODING_STANDARDS.md                    @SuperBypassUdinnn
+/docs/ARCHITECTURE.md                   @SuperBypassUdinnn
+/docs/contracts/                        @SuperBypassUdinnn
+/.agents/                               @SuperBypassUdinnn
+
+# Verification pipeline and hooks
+/scripts/                               @SuperBypassUdinnn
+/.githooks/                             @SuperBypassUdinnn
+/.github/workflows/                     @SuperBypassUdinnn

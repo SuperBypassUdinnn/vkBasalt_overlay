@@ -1,118 +1,110 @@
-## About This Fork
-
-This repository is a fork of [Boux/vkBasalt_overlay](https://github.com/Boux/vkBasalt_overlay),
-which is itself a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an
-experimental ImGui overlay for in-game effect configuration. Upstream chain:
-
-```
-DadSchoorse/vkBasalt  ->  Boux/vkBasalt_overlay  ->  this fork
-```
-
-### Changes carried by this fork (on top of Boux/vkBasalt_overlay)
-
-- **Authoritative XWayland session detection** - the layer intercepts
-  `vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR` and locks
-  the session type to the surface the game actually created, instead of trusting
-  `WAYLAND_DISPLAY` / `XDG_SESSION_TYPE`. Wine and Proton create X11 Vulkan surfaces even
-  when `WAYLAND_DISPLAY` is set, so env-only detection misreports XWayland. The input
-  backends (`keyboard_input_x11.cpp`, `mouse_input.cpp`) consult `session_detector` instead
-  of raw environment checks. See `docs/ARCHITECTURE.md` and feature log
-  [F-002](docs/backlog/features/F-002-xwayland-session-detection.md).
-- **Per-application configuration profiles** - `~/.config/vkBasalt-overlay/app_configs.json`
-  maps executables to saved configs (`configs/<name>.conf`), resolved by process name.
-- **Repository governance & CI** - `AGENTS.md` / `CODING_STANDARDS.md` / `.agents/` rules, a
-  verification pipeline (`scripts/verify_pipeline.py`), pre-commit hooks, and a CI workflow
-  on `master` that runs the pipeline and publishes the built `libvkbasalt-overlay.so` as a
-  build artifact.
-
-### Upstream fork notice (Boux)
-
-> This is a fork of [vkBasalt](https://github.com/DadSchoorse/vkBasalt) with an experimental
-> ImGui overlay for in-game effect configuration. Most of this fork was written with
-> vibe-coding. I won't even pretend to own any of this code as I am not a C++ or Vulkan dev.
-> I'm a webdev, I do CSS and I enjoy it. My monkey brain is too small for this low level
-> stuff. I wanted these features in vkBasalt since forever so I just asked the AI to do it
-> for me.
->
-> If you want to request features, feel free to do so, it's still pretty incomplete, and
-> kind of buggy, it may or may not crash or freeze some games. Adding one of those CRT-Guest
-> shaders to a game that already caps-out your GPU to 100% WILL freeze your game and you
-> WILL need to switch to a different TTY to kill the process. Just a heads-up.
-
----
-
 # vkBasalt Overlay
 
-A Vulkan post-processing layer with an in-game GUI for real-time effect configuration.
+A Vulkan post-processing layer with an in-game ImGui overlay for real-time
+effect configuration - and an input system that keeps your game under control
+while the overlay is open.
 
-Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr0
+vkBasalt_overlay runs as a **Vulkan implicit layer** (C11/C++20, Meson + Ninja)
+inside game processes. It applies post-processing effect chains (including
+ReShade shaders) and renders a dockable ImGui overlay without restarting the
+game.
 
 <details>
-  <summary>Click to view screenshots</summary>
+  <summary>Screenshots</summary>
   <img width="1920" height="1080" alt="Screenshot_20251231_184224" src="https://github.com/user-attachments/assets/06f05dfd-b429-4f1d-bb5d-b9d49a1719b1" />
   <img width="1920" height="1080" alt="Screenshot_20251231_183856" src="https://github.com/user-attachments/assets/3ba85dc9-d3de-4795-bd3a-6bbc2028e0dd" />
   <img width="1920" height="1080" alt="Screenshot_20251231_183700" src="https://github.com/user-attachments/assets/195e44df-1cd6-47bd-b543-5ee431b53483" />
 </details>
 
-## Bugs and Jank
+Feature showcase (slightly outdated): https://www.youtube.com/watch?v=_KJTToAynr0
 
-- **Wayland Support**: Currently limited. Input handling (keyboard/mouse) requires X11 DISPLAY environment variable. Works well on XWayland, but pure Wayland sessions will not receive input. See [Wayland Troubleshooting](#wayland-troubleshooting) below for workarounds.
-- **Mouse input**: Can be weird in some games (especially first person shooters or games that hide your cursor). It will sometimes lock the cursor to the middle of the screen and you have to pause the game or open a menu to be able to use the mouse.
-- **GPU intensive shaders**: Don't enable a bunch of GPU intensive shaders all at once when your GPU is already running at 100% usage. ImGui will freak the fuck out and vertex explode on your ass for about 2 seconds until your entire system hard-crashes.
+## Why this fork exists
+
+Upstream chain: [DadSchoorse/vkBasalt](https://github.com/DadSchoorse/vkBasalt)
+-> [Boux/vkBasalt_overlay](https://github.com/Boux/vkBasalt_overlay) -> this
+repository. Boux added the ImGui overlay; this fork continues the work with a
+focus on correctness under Wine/Proton on Wayland sessions:
+
+- **Authoritative XWayland session detection** - the layer identifies the
+  session from the Vulkan surface the game actually created
+  (`vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` /
+  `vkCreateXcbSurfaceKHR`) instead of trusting `WAYLAND_DISPLAY` /
+  `XDG_SESSION_TYPE`. Wine and Proton create X11 surfaces even when
+  `WAYLAND_DISPLAY` is set.
+- **Per-application configuration profiles** -
+  `~/.config/vkBasalt-overlay/app_configs.json` maps executables to saved
+  configs, resolved by process name.
+- **Input blocking that actually works (#6)** - while the overlay is open the
+  game receives none of your keyboard or mouse input. The blocking state is
+  shared across every wine process that loads the layer (including the
+  desktop thread in explorer.exe), X11 and XCB event streams are both
+  interposed, and wine's scoped `dlsym` lookup for the raw-event accessor is
+  covered. The full 20-round forensic trail and the verified root cause live
+  in [F-005](docs/backlog/features/F-005-input-blocking-analysis.md).
+- **Repository governance, verification pipeline, and CI** - see
+  [Development](#development--governance).
+
+## Status
+
+**Fixed** (verified in Genshin under Proton on Wayland):
+
+- Camera/mouse input no longer leaks into the game while the overlay is open.
+- Keys held before opening the overlay stop cleanly on release; nothing sticks
+  after closing.
+- Overlay keyboard navigation: arrows and Enter drive the UI, `F1`-`F4` switch
+  docked windows, `Esc` re-focuses the current tab.
+
+**In development** (#21):
+
+- First input right after opening the overlay may still leak while the
+  blocking state propagates across wine's processes.
+- Launchers that do not propagate `LD_PRELOAD` (e.g. Bottles) load the overlay
+  as a Vulkan layer only - blocking stays inactive there.
+
+**Known limitation**: during pointer-lock gameplay the overlay cursor stays at
+the locked position - XWayland delivers relative motion outside X11, so the
+overlay is keyboard-navigable while blocking (arrows/Enter/F1-F4/Esc).
 
 ## Features
 
-Upstream requires editing config files and restarting. This fork adds:
+Upstream vkBasalt requires editing config files and restarting. This fork adds:
 
 - **In-game overlay** (`End` key) with dockable windows
 - **Add/remove/reorder effects** without restart
 - **Parameter sliders** for all types (float, int, bool, vectors)
 - **Preprocessor definitions** - edit `#define` values directly
 - **Multiple effect instances** - use the same effect multiple times (e.g., cas.1, cas.2)
-- **Save/load named configs**
+- **Save/load named configs** and per-application profiles
 - **Shader manager** - browse and test ReShade shaders
 - **Diagnostics** - FPS, frame time, GPU/VRAM usage (AMD)
 - **Debug window** - effect state, log viewer, error display
 - **Auto-apply** - changes apply after configurable delay
 - **Up to 200 effects** with VRAM estimates
 - **Graceful error handling** - failed effects show errors instead of crashing
+- **Input blocking** - capture keyboard/mouse while the overlay is open
 
-### ReShade Support
-
-Try downloading shaders from these sources
+ReShade shader sources to try:
 
 - https://github.com/crosire/reshade-shaders
 - https://github.com/HelelSingh/CRT-Guest-ReShade
 - https://github.com/kevinlekiller/reshade-steam-proton
 
-### Feature wishlist
-
-- Effect injection without affecting game UI/HUD
-- Native wayland support (for `PROTON_ENABLE_WAYLAND=1` and just native linux games under wayland)
-- Fixing input grabbing to prevent click-throughs when the overlay is visible
-- Reshade preset importation
-
-> Per-game profiles are now implemented in this fork via
-> `~/.config/vkBasalt-overlay/app_configs.json` (see
-> [Changes carried by this fork](#changes-carried-by-this-fork-on-top-of-bouxvkbasalt_overlay)).
-
 ## Installation
 
-**Warning!** You must uninstall the original vkBasalt before installing this fork. Both use the same `ENABLE_VKBASALT` environment variable and cannot coexist (see [why](#why-cant-this-fork-coexist-with-original-vkbasalt)).
+You must uninstall the original vkBasalt first: both use the same
+`ENABLE_VKBASALT` environment variable and cannot coexist (see
+[why](#why-cant-this-fork-coexist-with-original-vkbasalt)).
 
 **AUR**
 
-```
+```bash
 yay -S vkbasalt-overlay-git
 ```
 
 **From source**
 
 ```bash
-# This fork
-git clone https://github.com/fadhlur-alaudin86/vkBasalt_overlay.git
-# ... or upstream overlay fork
-git clone https://github.com/Boux/vkBasalt_overlay.git
+git clone https://github.com/SuperBypassUdinnn/vkBasalt_overlay.git
 cd vkBasalt_overlay
 meson setup --buildtype=release --prefix=/usr build-release
 sudo ninja -C build-release install
@@ -123,61 +115,66 @@ sudo ninja -C build-release install
 ### Test with vkgears
 
 ```bash
-ENABLE_VKBASALT=1 vkgears
+ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-overlay.so" vkgears
 ```
 
 ### Steam
 
-Add to launch options:
-
-```
-ENABLE_VKBASALT=1 %command%
-```
-
-### Lutris
-
-1. Right-click game → Configure
-2. System options → Environment variables
-3. Add `ENABLE_VKBASALT` = `1`
-
-### Input blocking (overlay captures game input)
-
-The overlay can capture the game's keyboard and mouse while it is open
-(`overlayBlockInput` in the Settings tab). This requires the library to be
-**preloaded**, not just loaded as a Vulkan layer - add `LD_PRELOAD` to the
-launch options:
+Add to launch options (blocking requires the preload):
 
 ```
 ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-overlay.so" %command%
 ```
 
-Notes and current limitations (see `docs/backlog/features/F-005-input-blocking-analysis.md`):
+### Lutris
+
+1. Right-click game -> Configure
+2. System options -> Environment variables
+3. Add `ENABLE_VKBASALT` = `1` and `LD_PRELOAD` = `/usr/lib/libvkbasalt-overlay.so`
+
+### Bottles and other runners
+
+Runners that do not propagate `LD_PRELOAD` to the wine processes load the
+overlay as a Vulkan layer only: effects and the overlay render, but input
+blocking stays inactive. Verify with the layer log
+(`VKBASALT_LOG_LEVEL=debug VKBASALT_LOG_FILE=/tmp/vkbasalt.log`): a session
+with interposition shows `x11_hook ...` lines.
+
+### Input blocking notes
 
 - Blocking works on XWayland sessions; the overlay stays fully
   keyboard-navigable while blocking (arrows, Enter, F1-F4, Esc).
 - During pointer-lock gameplay the overlay cursor stays at the locked
   position (XWayland delivers relative motion outside X11); use keyboard
   navigation.
-- Launchers that do not propagate `LD_PRELOAD` to the wine processes (e.g.
-  Bottles) load the overlay as a Vulkan layer only - the overlay renders but
-  input blocking stays inactive.
 - The first input right after opening the overlay may still leak while the
-  blocking state propagates across wine's processes.
+  blocking state propagates across wine's processes (#21).
 
 ### Why can't this fork coexist with original vkBasalt?
 
-This fork **cannot** be installed alongside the original vkBasalt because both must use the same `ENABLE_VKBASALT` environment variable. Gamescope and other Vulkan compositors [filter known layer environment variables](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598) to prevent layers from loading twice (on both the compositor and nested apps). Using a different env var name would break this filtering, causing the overlay and all active effects to render twice when using gamescope.
+This fork **cannot** be installed alongside the original vkBasalt because both
+must use the same `ENABLE_VKBASALT` environment variable. Gamescope and other
+Vulkan compositors [filter known layer environment
+variables](https://github.com/Boux/vkBasalt_overlay/issues/5#issuecomment-3706694598)
+to prevent layers from loading twice (on both the compositor and nested apps).
+Using a different env var name would break this filtering, causing the overlay
+and all active effects to render twice when using gamescope.
 
 The library and layer names are still different to avoid file conflicts:
 
 - Library: `libvkbasalt-overlay.so` (vs `libvkbasalt.so`)
 - Layer JSON: `vkBasalt-overlay.json` (vs `vkBasalt.json`)
 
-In theory, you could still change the env var to anything you want in `/usr/share/vulkan/implicit_layer.d/vkBasalt-overlay.json`, but only do that if you are never gonna use gamescope.
+In theory, you could still change the env var to anything you want in
+`/usr/share/vulkan/implicit_layer.d/vkBasalt-overlay.json`, but only do that
+if you are never gonna use gamescope.
 
 ## Configuration
 
-Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config files and subfolders will be generated when vkBasalt_overlay is executed at least once. Note that configs from the original vkBasalt are not compatible with this fork, which is why I've changed the name of the config folder.
+Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config
+files and subfolders are generated on first run. Configs from the original
+vkBasalt are not compatible with this fork, which is why the config folder has
+a different name.
 
 ### Key Bindings
 
@@ -189,11 +186,11 @@ Configuration is stored in `~/.config/vkBasalt-overlay/`. All required config fi
 
 ### Settings File
 
-The main settings are stored in `~/.config/vkBasalt-overlay/vkBasalt.conf`:
+The main settings live in `~/.config/vkBasalt-overlay/vkBasalt.conf`:
 
 ```ini
 # Maximum effects (requires restart, 1-200)
-# Higher values use more VRAM (~8 bytes × width × height per slot)
+# Higher values use more VRAM (~8 bytes x width x height per slot)
 maxEffects = 10
 
 # Key bindings
@@ -210,112 +207,83 @@ overlayBlockInput = false
 autoApplyDelay = 200  # ms delay before auto-applying changes
 ```
 
-ReShade shader and texture paths are managed through the Shader Manager tab in the overlay.
-
-### Saved Configs
-
-Save named configurations through the overlay GUI. They are stored in `~/.config/vkBasalt-overlay/configs/`. You can set any saved config as the default.
+ReShade shader and texture paths are managed through the Shader Manager tab in
+the overlay. Saved configs live in `~/.config/vkBasalt-overlay/configs/`;
+per-app bindings in `~/.config/vkBasalt-overlay/app_configs.json`.
 
 ## Known Limitations
 
-- **Wayland**: Input handling (keyboard and mouse) requires X11. Pure Wayland sessions will show warnings and input will not work.
-- Some ReShade shaders with multiple techniques may not work
-- Depth buffer access is experimental
-- Input blocking may cause issues in some games (now uses ImGui-based capture instead of X11 grab)
+- **Pure Wayland sessions** without `DISPLAY`: the overlay renders but input
+  handling requires X11/XWayland (see the Wayland notes below).
+- **Pointer-lock overlay cursor**: during relative-mouse gameplay the overlay
+  cursor stays at the locked position; keyboard navigation covers the overlay.
+- Some ReShade shaders with multiple techniques may not work.
+- Depth buffer access is experimental.
 
-## Wayland Troubleshooting
+### Wayland session detection
 
-### Current Status
+The layer detects the session from the Vulkan surface the game creates
+(`vkCreateWaylandSurfaceKHR` vs `vkCreateXlibSurfaceKHR` /
+`vkCreateXcbSurfaceKHR`), falling back to environment variables only before
+any surface exists. Environment-based detection alone misreports XWayland
+because Wine and Proton create X11 surfaces even when `WAYLAND_DISPLAY` is
+set.
 
-vkBasalt Overlay requires X11 for input handling (keyboard and mouse). The overlay will detect your session type and provide helpful warnings.
+**Works:** pure X11 sessions, XWayland (KDE Plasma Wayland, GNOME Wayland -
+most games run through XWayland by default).
+**Does not work (yet):** pure Wayland sessions without a `DISPLAY`
+environment; full native Wayland support is a long-term goal.
 
-This fork detects the session authoritatively from the Vulkan surface the game creates
-(`vkCreateWaylandSurfaceKHR` vs `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR`), falling
-back to environment variables only before any surface exists. Environment-based detection
-alone misreports XWayland because Wine and Proton create X11 surfaces even when
-`WAYLAND_DISPLAY` is set. Note that Proton games usually create Win32 surfaces via
-winevulkan, in which case the environment fallback applies (and correctly classifies
-XWayland when `WAYLAND_DISPLAY` and `DISPLAY` are both set).
-
-**What works:**
-
-- ✅ Pure X11 sessions
-- ✅ XWayland (Wayland with X11 compatibility layer)
-
-**What doesn't work (yet):**
-
-- ❌ Pure Wayland sessions without DISPLAY variable
-
-### Workaround for Wayland Users
-
-If you're running on Wayland (e.g., KDE Plasma Wayland, GNOME Wayland), the overlay will work through **XWayland**. Most games already run through XWayland by default.
-
-**For Steam games:**
-
-```
-ENABLE_VKBASALT=1 %command%
-```
-
-This usually works without additional changes.
-
-**For native Wayland games** (rare case where DISPLAY is not set):
-
-```
-ENABLE_VKBASALT=1 DISPLAY=:0 %command%
-```
-
-**For Lutris:**
-
-1. Right-click game → Configure
-2. System options → Environment variables
-3. Add `ENABLE_VKBASALT` = `1`
-4. If needed, add `DISPLAY` = `:0`
-
-### Checking Your Session Type
-
-The overlay will log your session type on startup:
-
-```
-# X11 session:
-[vkBasalt] Keyboard input initialized successfully (X11/XWayland)
-
-# Wayland without X11:
-[vkBasalt] WARN: vkBasalt overlay detected Wayland session without X11 DISPLAY.
-[vkBasalt] WARN: Keyboard input will not work on pure Wayland.
-[vkBasalt] WARN: Workaround: Run your game with XWayland by ensuring DISPLAY is set.
-```
-
-### Future Plans
-
-Full native Wayland support is planned but requires significant work (~7-10 weeks). The current implementation prioritizes stability and compatibility with the existing X11/XWayland ecosystem.
+For native Wayland games where `DISPLAY` is unset: `ENABLE_VKBASALT=1
+DISPLAY=:0 %command%`.
 
 ## Development & Governance
 
-This fork ships an agent/contributor governance contract and automated verification:
+This repository ships an agent/contributor governance contract and automated
+verification:
 
-- **Governance**: `AGENTS.md` (canonical contract; `CLAUDE.md` is a symlink to it),
-  `CODING_STANDARDS.md` (judgement calls for the C++/Vulkan layer), `.agents/rules/`
-  and `.agents/skills/` (project-local rules and workflows), `.planning/` (roadmap),
-  `docs/ARCHITECTURE.md` (layer architecture and contracts).
+- **Governance**: `AGENTS.md` (canonical contract), `CODING_STANDARDS.md`
+  (judgement calls for the C++/Vulkan layer), `.agents/rules/` and
+  `.agents/skills/` (project-local rules and workflows), `.planning/`
+  (roadmap), `docs/ARCHITECTURE.md` (layer architecture and contracts).
 - **Verification pipeline**:
   ```bash
-  python3 scripts/verify_pipeline.py --fast   # doc drift + backlog parity
+  python3 scripts/verify_pipeline.py --fast   # drift + parity + dead-code gates
   python3 scripts/verify_pipeline.py          # + release build & layer smoke checks
   python3 scripts/sync_backlog_status.py --check
   python3 scripts/doc_drift_check.py --check
   ```
-- **Pre-commit hook**: `bash scripts/install_git_hooks.sh` (sets `core.hooksPath .githooks`)
-  runs the fast pipeline before every commit.
-- **CI** (`.github/workflows/ci.yml`, branch `master`): runs the verification pipeline and
-  builds the release binary in an Arch Linux container, publishing
+- **Pre-commit hook**: `sh scripts/install_git_hooks.sh` (sets
+  `core.hooksPath .githooks`) runs the fast pipeline before every commit.
+- **CI** (`.github/workflows/ci.yml`, branch `master`): runs the verification
+  pipeline and builds the release binary in an Arch Linux container, publishing
   `libvkbasalt-overlay.so` + the generated layer JSON as a build artifact.
-- **Releases** (`.github/workflows/release.yml`): cut from `release/<tag>` branches created
-  from `master`. Pushing `release/0.1.0` (with `VERSION=0.1.0`) builds the binary and
-  publishes the GitHub Release `v0.1.0` with `vkbasalt-overlay-<version>-linux64.tar.xz`
-  (containing `libvkbasalt-overlay.so` + `vkBasalt-overlay.json`). See
-  `.agents/rules/git-workflow.md` section 4.
-- **Feature tracking**: task-level execution logs live in `docs/backlog/features/`
-  (`F-XXX-*.md`), linked to plans in `.planning/`.
+- **Releases** (`.github/workflows/release.yml`): cut from `release/<tag>`
+  branches created from `master`. Pushing `release/0.1.0` (with
+  `VERSION=0.1.0`) builds the binary and publishes the GitHub Release `v0.1.0`
+  with `vkbasalt-overlay-<version>-linux64.tar.xz`.
+- **Feature tracking**: task-level execution logs live in
+  `docs/backlog/features/` (`F-XXX-*.md`), linked to plans in `.planning/`.
+
+## Contributing
+
+Issues and discussion first, code second:
+
+1. **Bugs**: open an [issue](../../issues) with the game, runner
+   (Steam/Lutris/Bottles/gamescope), session type, and the layer log
+   (`VKBASALT_LOG_LEVEL=debug VKBASALT_LOG_FILE=/tmp/vkbasalt.log`).
+2. **Features / design**: open an issue to discuss the approach before writing
+   code; large behavior changes follow
+   [F-005-style](docs/backlog/features/F-005-input-blocking-analysis.md)
+   instrumented verification.
+3. **Pull requests**: branch from `master`
+   (`feature/<issue>-<topic>` or `fix/<topic>`), keep documentation updates in
+   the same commit as the code they describe, and make CI green. See
+   [CONTRIBUTING.md](CONTRIBUTING.md) for the full setup and review flow, and
+   `CODING_STANDARDS.md` for code conventions.
+
+Good first contributions: cross-runner verification (Lutris, Bottles,
+gamescope), additional effect handling, and documentation improvements.
 
 ## Credits
 
