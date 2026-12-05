@@ -1,12 +1,14 @@
 #include "mouse_input.hpp"
 #include "logger.hpp"
 #include "input_hook_control.hpp"
+#include "input_blocker.hpp"
 #include "session_detector.hpp"
 
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
 #include <X11/extensions/Xfixes.h>
 #include <cstdlib>
+#include <atomic>
 #include <cstring>
 
 namespace vkBasalt
@@ -104,6 +106,20 @@ namespace vkBasalt
             state.leftButton = mask & Button1Mask;
             state.middleButton = mask & Button2Mask;
             state.rightButton = mask & Button3Mask;
+        }
+
+        // F-005 round 19g: sampled ground truth - does XQueryPointer move
+        // while blocking (pointer lock semantics) and where does the game's
+        // own captured position sit? Decides the overlay cursor source.
+        if (vkBasalt::isInputBlocked())
+        {
+            static std::atomic<uint64_t> s_poll{0};
+            uint64_t n = ++s_poll;
+            if (n == 1 || n % 120 == 0)
+                Logger::debug(
+                    "overlaycursor poll=" + std::to_string(n) +
+                    " root=(" + std::to_string(rootX) + "," + std::to_string(rootY) +
+                    ") win=(" + std::to_string(state.x) + "," + std::to_string(state.y) + ")");
         }
 
         state.scrollDelta = scrollAccumulator;

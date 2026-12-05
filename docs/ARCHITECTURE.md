@@ -49,6 +49,8 @@ Intercepted Vulkan functions and their responsibilities:
 | `vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR` | Session detection only; call is forwarded untouched |
 | `XNextEvent` / `XPeekEvent` / `XIfEvent` / `XCheckIfEvent` / `XWindowEvent` / `XCheckWindowEvent` / `XMaskEvent` / `XCheckMaskEvent` (Xlib interpositions) | Input blocking: neutralize game-visible events while the overlay is active. The event-fetch family (XIfEvent et al.) is required because this wine build reads its queue through `XIfEvent`, not `XNextEvent` (F-005 round 3). |
 | `XQueryKeymap` / `XQueryPointer` / `XGetEventData` | Fake key state / freeze pointer / zero XI2 raw details for the game |
+| `xcb_wait_for_event` / `xcb_poll_for_event` / `xcb_wait_for_special_event` / `xcb_poll_for_special_event` / `xcb_poll_for_reply` / `xcb_wait_for_reply` (XCB interpositions) | Same blocking semantics applied inside the xcb buffers themselves: wine 11 can read the shared xcb connection directly, bypassing the Xlib family (F-005 round 14). Core presses neutralized, motion frozen, XI2 raw payloads zeroed, QueryPointer replies frozen. |
+| `dlsym` (interposition) | Wine resolves the raw-event accessor with a SCOPED lookup (`dlsym(libx11, "XGetEventData")`, x11drv_main.c) that never consults global-scope interposition. This hook returns the layer's `XGetEventData`/`XFreeEventData` for those two names on scoped lookups and passes everything else through untouched (F-005 round 15). |
 
 Surface creation interceptors record **which surface type the game actually created**
 (`SurfaceKind`) into `session_detector`. The first call wins; the environment
@@ -108,21 +110,60 @@ Without the bypass, an active blocking state neutralizes the overlay's own event
 mouse. Blocking itself is implemented by these in-process interpositions and therefore
 requires the layer to be **preloaded** (`LD_PRELOAD`); loaded only via the Vulkan loader
 (`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005). The blocking gate
-is the `input_blocker` state (overlay visible + `overlayBlockInput` config) — NOT ImGui's
-`WantCapture*` flags, which only cover hover/text-focus and would leave the game receiving
-input while the overlay is open (F-005 defect D3). The library is built with
+is the `input_blocker` state alone (`isInputBlocked()`: overlay visible via
+`setInputBlocked` + `overlayBlockInput` config) — NOT ImGui's `WantCapture*` flags
+(hover/text-focus only, F-005 defect D3) and NOT a per-call `isOverlayActive()`
+iteration, which flickered when called from wine's threads (F-005 round 10). The library is built with
 `gnu_symbol_visibility: 'hidden'`, so every interposition hook MUST carry
 `XHOOK_EXPORT` (`visibility("default")` in `src/x11_hook.cpp`) — an unexported hook
 compiles fine and self-binds for the layer's own calls but is invisible to the game
 (F-005 defect D4). Blocking semantics (shared in `postProcessFetchedEvent`, called by
-every event hook): key presses are neutralized; KeyReleases of keys that were held at
-overlay-open pass through once so the game clears its key state (key-stuck prevention);
+every event hook): key/button PRESSES are neutralized; ALL releases pass through
+with their real keycode so the game's key state clears even for keys held at
+overlay-open (the racy at-open keymap snapshot was removed - F-005 round 11);
 `XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
-cameras stop while the overlay is open. The ImGui overlay enables
+cameras stop while the overlay is open (XIRawEvent offsets verified against the
+system header in F-005 rounds 14-15: detail @56, XIValuatorState @64 with mask
+@72 and values @80, raw_values @88 - wine 11's X11DRV_RawMotion reads
+`event->valuators.values` (@80), so BOTH value arrays are zeroed; the previous
+hand-written structs shifted every field by 8 bytes and were inert). Wine fetches
+that cookie data through a scoped `dlsym(libx11, "XGetEventData")` that bypasses
+global-scope interposition, so the `dlsym` hook returns the layer's functions for
+that name pair (F-005 round 15). The ImGui overlay enables
 `NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable.
 Neutralized key events remap to keycode 255 (unmapped) — keycode 0 is unsafe because
 wine's XkbKeycodeToKeysym(0) reads out of bounds and produced real keysyms (F-005
-round 8). The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
+round 8). XCB-level interposition applies the same semantics inside the xcb buffers:
+round-13 proved Xlib-level blocking complete (29/29 motion events frozen) while the
+camera still rotated, so deltas can flow through direct xcb reads below the Xlib
+family. Core presses are neutralized (keycode 255 / button 0), core motion is frozen
+to the overlay-open snapshot, XI2 raw payloads (evtype 13/15/16/17/18) have detail,
+flags and valuator values zeroed in the wire buffer (total wire size = 32 + length*4),
+and QueryPointer replies (response_type 38) have their pointer position frozen. The
+per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. The
+blocking state is SHARED across layer instances: wine's desktop thread
+(explorer.exe) pumps root-window/raw events in a separate process whose own
+overlay state is always false, so the overlay instance publishes the state (plus
+the frozen cursor snapshot) to `$XDG_RUNTIME_DIR/vkbasalt-block` from the
+XQueryKeymap hook and every instance gates on the local OR shared state
+(`inputBlockedNow()`; 50 ms reader TTL, 3 s mtime staleness). While blocking
+in gameplay the overlay cursor stays at the pointer-locked position (known
+limitation, F-005 round 19g: the X server cursor is pinned under the game's
+relative-mouse lock and the overlay is fully keyboard-navigable); getMouseState
+traces the polled position per frame for the pending lock-semantics
+investigation. Hook traces carry the pid and the XGetEventData hook
+keeps a per-instance GenericEvent evtype census (multiple wine processes
+interleave into one log; F-005 round 19e). Type-35
+GenericEvents in the Xlib path are neutralized the same way inside the XEvent shell
+wire body (this wine reads the raw payload directly from the shell - XGetEventData is
+bypassed for raw motion; F-005 round 18). Leak
+diagnostics (F-005 round 16): `XGetEventData` logs per-type counters for the payload
+fetches (rawmotion/rawkey/other), raw-motion events log EVERY occurrence with pre-
+and post-neutralization values, and `XQueryPointer` (single-source gate, like every
+other hook) logs its returned coordinates against the frozen snapshot - any mismatch
+in the session log pinpoints the still-leaking path. Round 17 added open64/openat64
+hooks that log any process open of `/dev/input/*` or `/dev/hidraw*` (glibc asm-renames
+open/openat to the 64-bit names, so wine's LFS callers bind to those symbols). The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
 F3 Shaders, F4 Diagnostics) and Esc to re-focus the current tab (resets nav and
 exits a focused list). The `input_blocker` state (`shouldBlock`) persists across
 settings re-initialization — resetting it there silently disengaged blocking while
@@ -131,13 +172,20 @@ Pointer behavior while the overlay is open: `XWarpPointer` from the game is a no
 (the game re-centers the cursor every frame), `XQueryPointer` and core `MotionNotify`
 report the frozen overlay-open snapshot (relative-delta cameras stop), and raw
 key/button PRESSES are zeroed while their RELEASES pass through so the game's
-raw-input key state clears (key-stuck prevention). While blocking is active every
+raw-input key state clears (key-stuck prevention). Core `MotionNotify` events are
+neutralized (coordinates frozen to the overlay-open snapshot) and their post-filter
+coordinates are traced for the camera-leak diagnosis (F-005 rounds 11-13). While blocking is active every
 fetched key event is traced to the log (type, keycode, fetching hook, pass-through vs
 neutralized), including XI2 GenericEvents with their post-filter raw detail; the
 overlay's one-shot key flags (including Up/Down) are reset every frame after being fed
 to ImGui. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
-diagnosing whether the game's Xlib calls actually flow through the interpositions.
+diagnosing whether the game's Xlib calls actually flow through the interpositions,
+together with the overlay-visible (`vis`) and blocking (`blk`) states at fetch time.
+The XWayland E2E harness (`scripts/e2e/e2e_xwayland_blocking.sh`) runs `vkcube --use_xlib`
+as the host with a key-event logger on the real display, measuring the post-blocking
+stream the way the game would receive it. KWin focus stealing prevention can block
+programmatic activation, so the harness verifies focus and pauses for a manual click.
 
 ## 7. Build & Packaging
 

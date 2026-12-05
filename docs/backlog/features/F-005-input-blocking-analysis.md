@@ -235,7 +235,354 @@ cleared after re-pressing them. Root causes + fixes:
   state never saw the release of a key held at overlay-open. Raw PRESSES are zeroed;
   raw RELEASES pass through, matching the core-event pass-through semantics.
 
+### Round 11-13 (state-fix build, keycode 255, motion discard)
+
+- State fix verified: `vis=1 blk=1` stable across all fetched events (no flapping).
+- Event trace (pre-filter) shows real keycodes arriving (kc=39/115/25) and being
+  neutralized post-switch (kc=255 delivered to wine). Interposition confirmed live.
+- Yet the game STILL reacts (camera + movement). Wine never calls `XIfEvent`/
+  `XWindowEvent` (counters 0) and reads XI2 payloads only once (`XGetEventData`=1).
+- Remaining suspect: an input delivery path below the Xlib event stream we instrument
+  (wine 11 internals - possibly XKB state sync or a second event consumer). Requires
+  WINEDEBUG=+event,+keyboard correlation against our hooks, or an architectural pivot.
+
 ## 7. Fix Directions (for the follow-up PR)
+
+### Round 19g: virtual-cursor source reverted; lock-semantics instrument added
+
+Round-19f verification: in-game cursor still pinned at center (the captured
+pre-freeze coordinates ARE static - the synthetic events under the lock carry
+the locked position), and the override regressed menus (the cursor moved a
+little, stuck, jumped on click, returned on move - two position sources
+fighting). The virtual-cursor override is REVERTED (menus fully restored;
+XQueryPointer only) and a sampled `overlaycursor` trace was added to
+getMouseState: it logs the real rootX/rootY and the returned state.x/y per
+frame while blocking, which will show whether XQueryPointer moves under the
+lock at all and where the pinned position sits. In-game overlay cursor
+movement while blocking remains a known limitation pending that data; the
+overlay stays fully keyboard-navigable (arrows/Enter/F1-F4/Esc).
+
+### Round 19f: the cursor source is the SYNTHETIC core motion (the census settled it)
+
+Round-19e census (definitive, per-pid): game pid ev13=0/ev17=1352, explorer pid
+ev13=0/ev17=500 - **XI_RawMotion does not exist on ANY X connection in this
+setup**. Every camera delta ever observed came from SYNTHETIC core MotionNotify
+events: under XWayland pointer-lock (relative-mouse mode) the server cursor
+sprite is pinned (XQueryPointer static - the stuck-at-center cursor) while
+XWayland synthesizes core motion events whose coordinates MOVE. Those events
+flow to the game's window (discarded by the game's hooks while blocking) and to
+explorer's root-window selection (discarded since round 19) - and their
+pre-freeze coordinates are the only live position source.
+
+Fix: postProcessFetchedEvent's MotionNotify case captures the PRE-freeze
+x_root/y_root into g_overlayCursorX/Y atomics before neutralizing; the overlay
+(vkBasalt::overlayVirtualCursor) uses that position (clamped to the focused
+window) while blocking and resyncs to XQueryPointer while unblocked. The dead
+round-19c/d sources (postProcess cookie fetch, explorer cursor file) were
+removed; the round-19e hex dump was dropped (logger truncation) and the census
+kept.
+
+### Round 20: cross-game/cross-runner verification (Reanimal)
+
+The Genshin fix verified, the blocking was smoke-tested on Reanimal (main menu
+only, identical environment except the log name):
+
+- **Steam launch** (`/tmp/vkbasalt-reanimal-steam.log`): PARTIAL blocking.
+  Pressing a menu key with the overlay open moves the menu highlight to that
+  entry but never enters it (repeats blocked); hover does not move the
+  highlight (mouse motion blocked). The first-input-leak pattern matches the
+  shared-state propagation latency: explorer's 50 ms reader TTL plus already
+  queued events let the first input through right after the toggle.
+- **Bottles + Proton-Cachyos-latest (Proton Plus)**
+  (`/tmp/vkbasalt-reanimal-bottles-proton.log`): blocking does not work at
+  all. The log shows the layer loaded as a Vulkan layer (overlay renders,
+  toggle works) but ZERO x11_hook activity - LD_PRELOAD never reaches the
+  wine processes on this launcher, so the interposition never engages.
+
+Follow-up tracked in the issue tracker (cross-game/cross-runner sub-issue of
+#6): LD_PRELOAD propagation per launcher and the first-input propagation
+latency.
+
+### Round 19e: per-process GE census and shell dumps
+
+Round-19d session: `evt rawmotion cursor=` = 0 lines - the XGetEventData hook
+never processed a raw motion event in ANY instance, yet round-18 proved the
+deltas flow at 200/s. The mixed layer log (game + explorer instances
+interleaving into one file, with per-instance counters that looked impossible:
+calls=3500 followed by calls=500) has been corrupting the analysis for
+sessions.
+
+Instruments: every hook trace now carries the pid; the XGetEventData hook keeps
+an evtype census (13/17/other) per instance; postProcessFetchedEvent dumps a
+sampled 40-byte hex view of each GenericEvent shell (cookie view vs wire body
+ground truth). One session with these will attribute the raw motion stream to
+a process and reveal the actual shell layout.
+
+### Round 19d: the cursor source is the desktop-thread instance itself
+
+Round-19c session: the overlay cursor DISAPPEARED and `evt rawmotion-ge` = 0 -
+raw motion GEs never reach postProcessFetchedEvent in the game process (the
+round-19c source assumption was wrong again). Combined with filter_event
+accepting every xinput2 GE, the conclusion: the game's connection does not
+receive XI_RawMotion at all - the desktop-thread instance (explorer.exe) is
+the one that receives (and forwards) them.
+
+Fix: the XGetEventData hook now captures the real pointer position BEFORE
+zeroing the payload (the camera fix stays intact) and publishes it to
+`$XDG_RUNTIME_DIR/vkbasalt-block.cursor` ([magic, x, y], tmp+rename, throttled
+to every 8th event). mouse_input.cpp reads that file while blocking, clamps to
+the focused window, and uses it as the overlay cursor. The last position
+staying valid when the mouse stops is correct behavior. The dead round-19c
+postProcess fetch block was removed.
+
+### Round 19c: overlay cursor from the game-connection raw motion (round 19b reverted)
+
+Round-19b verification: the camera stays blocked, but the overlay cursor is
+STILL pinned at center - AND the change regressed menus (no camera input): the
+overlay cursor stuck there too. The regression proved the round-19b source
+wrong: raw motion events do NOT reach the OVERLAY's own connection (its virtual
+cursor never updated), while the game's connection demonstrably receives XI2
+raw events (the ev=17 raw-key samples in the ev traces come from the same
+selection mask that carries XI_RawMotion).
+
+Fix: revert the overlay-connection selection (menus work again) and feed the
+virtual cursor from the GAME's connection instead: postProcessFetchedEvent's
+case 35 now materializes the cookie payload for evtype XI_RawMotion itself
+(XGetEventData is idempotent; our fetch is balanced with XFreeEventData so
+wine's later fetch re-materializes), reads the ABSOLUTE raw valuators with
+mask-safe iteration, and stores them as the overlay's virtual cursor
+(g_overlayCursorX/Y atomics, read via vkBasalt::overlayVirtualCursor by
+mouse_input.cpp, clamped to the focused window while blocking). Absolute
+positions need no delta bookkeeping, and a double fetch by wine is harmless.
+
+An always-on `evt rawmotion-ge` trace counts the raw-motion GEs reaching the
+hook - the next session shows whether they arrive at all (if the count stays
+0, wine's filter_event rejects them before dispatch and the cursor needs yet
+another source).
+
+### Round 19b: overlay cursor under pointer lock (follow-up to the round-19 fix)
+
+Round-19 verification: the CAMERA IS BLOCKED (the root-cause fix works). One
+follow-up: the overlay cursor stays pinned at the window center while blocking.
+
+Cause: Genshin runs in XWayland pointer-lock (relative-mouse) mode - that is
+why the camera rode the raw events at all. Under the lock the X server cursor
+sprite is pinned at the lock point (window center), so XQueryPointer returns a
+static position - and the overlay's cursor source IS XQueryPointer (on its own
+connection, bypassed). Before round 19 the cursor appeared to move only
+because explorer's unblocked instance was forwarding the deltas into the
+session.
+
+Fix: the overlay's own connection now also selects XI_RawMotion; getMouseState
+drains the raw motion events (mask-safe valuator iteration), accumulates their
+deltas into a virtual cursor, seeds it at the pinned position when blocking
+starts, clamps it to the focused window geometry, and returns it as the
+overlay cursor while blocking. While unblocked the virtual cursor resyncs to
+the real position every frame. Harness regression: pass.
+
+### Round 19: ROOT CAUSE - the desktop thread (explorer.exe) has its own layer instance
+
+Round-18b (shell wire-body neutralization) did NOT stop the leak, and the
+shell-GE gate never matched (0 hits) - the shell really is the cookie view.
+
+The decisive re-read of our OWN layer log exposed what every session had been
+hiding: the XCheckIfEvent counters were NON-MONOTONIC across the file
+(calls=3500 followed by calls=500) - TWO layer instances were writing the same
+log. wine's desktop thread lives in **explorer.exe** (confirmed in the loaddll
+trace, separate wine process): it pumps the root window and the XI2 raw events
+with its OWN layer instance, whose `isInputBlocked()` is ALWAYS false - the
+overlay sets the state only in the game process. So while the game-side hooks
+blocked perfectly (core motion discarded, XGetEventData zeroed, XQueryPointer
+frozen - all the round-16 counters), explorer's unblocked instance read the raw
+mouse deltas and forwarded them into the wine session (SendInput-class), which
+the game received as WM_INPUT - exactly the observed 150-244/s WM_INPUT with
+zero MotionNotify dispatched in the game during the overlay-open window.
+
+This also explains the per-process counters seen all along: the game's
+XGetEventData saw zero raw-motion fetches because EXPLORER's connection is the
+one receiving and fetching them.
+
+Fix (round 19): cross-process blocking state. The overlay instance publishes
+[magic, blocked, frozenRootX, frozenRootY] to `$XDG_RUNTIME_DIR/vkbasalt-block`
+(16 bytes, tmp file + rename) from the XQueryKeymap hook (every frame = the
+reader liveness heartbeat; gated on isOverlayActive() so other processes never
+clobber it). Every layer instance's gate is now `inputBlockedNow()` =
+local `isInputBlocked()` OR `sharedBlockingState()` (50 ms TTL, mtime-staleness
+3 s so a crashed writer reverts to unblocked). Shared instances adopt the
+publisher's frozen snapshot. Snapshot capture stays local to the overlay
+instance. Harness regression: pass; the shared file is written on toggle.
+
+### Round 18: the shell wire body - wine reads the raw payload WITHOUT XGetEventData
+
+Round-18 session (xalia disabled and VERIFIED absent, GameOverlayRenderer not
+loaded): the camera STILL leaked. `+event` (added after the earlier capture
+used only +mouse) proved the previous "X11 side is silent" conclusion WRONG:
+
+- 2254 GenericEvents and 214 MotionNotify events WERE dispatched by wine's
+  event.c (`call_event_handler` - the "205" numbers are serials, not line
+  numbers).
+- Per-second correlation found the smoking pattern: seconds with
+  `WM_INPUT=150-244/s, WM_MOUSEMOVE=0, MotionNotify=0` - pure RELATIVE input
+  (the X11DRV_RawMotion signature), i.e. XI2 raw motion events flowing into
+  wine's raw-input path.
+- The layer counters for the same window: XGetEventData raw-motion fetches = 0.
+
+Conclusion: this wine reads the XI2 raw payload DIRECTLY FROM THE XEVENT SHELL
+wire body - the round-14 analysis ("the shell does not preserve the wire") was
+memory-based and wrong; the +mouse-only capture hid the X11 dispatch entirely.
+
+Fix (round 18b): postProcessFetchedEvent now neutralizes the wire body of
+type-35 events (detail @16, flags @24, valuator values region) via the same
+neutralizeXcbRawBody helper the xcb hooks use, gated on strong wire evidence
+(extension opcode byte 1 nonzero - 0 in the xcookie view - plus evtype/deviceid/
+length sanity) so the mangled cookie shell can never match. An always-on trace
+logs every raw-motion shell event with its pre-neutralization value at @40.
+
+### Round 17b: xalia (proton-cachyos) suspected and RULED OUT as the sole cause
+
+Round-17 session: zero /dev/input or /dev/hidraw opens in the game process (no
+direct evdev reader), but +loaddll exposed **xalia.exe** - a .NET app bundled
+with proton-cachyos-slr (files/share/xalia/) running as a separate wine process
+with **SDL3.dll** (input capture) and **X11/Xtst + DBus** (injection), plus a
+gudl script with send_key/send-mouse actions. A gamepad is connected
+(/dev/input/js0), so its SDL stack is active.
+
+proton (line ~2270): xalia is ENABLED BY DEFAULT (`PROTON_USE_XALIA=1` unless
+`noxalia` is in compat_config or `PROTON_USE_XALIA=0` in the environment).
+
+Disabling it (`PROTON_USE_XALIA=0`, verified: the process never ran) did NOT
+stop the camera leak - so xalia is at most a secondary contributor, not the
+root cause. Round 18 found the actual path (see below): wine reads the XI2 raw
+payload from the XEvent shell wire body, bypassing XGetEventData.
+
+### Round 17: file-captured wine trace - the X11 side is FULLY silent (branch diag/F-005-state-trace)
+
+Round-16b session with `WINEDEBUG=+timestamp,+msg,+mouse` captured to a file:
+
+- The wine trace holds 1067 WM_MOUSEMOVE and 4502 WM_INPUT messages with REAL,
+  CONTINUOUSLY MOVING coordinates (lp 907,518 -> 902,511 -> 894,509 -> ...).
+- `trace:mouse` count in the whole file: ZERO. wine's winex11 side (X11DRV_Motion,
+  X11DRV_RawMotion, map_event_coords, GetCursorPos) generated NO mouse input
+  during the entire traced session - not even with the overlay closed.
+- Layer instruments confirm: 500 payload fetches while blocking were ALL raw
+  keys (evtype 17, W auto-repeat); raw motion count = 0; XQueryPointer
+  non-bypass calls = 0; core motion discarded.
+
+Conclusion: the camera deltas NEVER pass through wine's X11 input path. The
+WM_MOUSEMOVE/WM_INPUT stream is produced from the Windows side of the game
+process - a module calling SendInput-class APIs (candidate: an injected DLL such
+as Steam's GameOverlayRenderer, or the game's own input middleware), or a
+direct evdev reader. Round 17 adds open64/openat64 hooks (glibc asm-renames
+open/openat to the 64-bit names, so wine's LFS callers bind to those) that log
+any open of /dev/input/* or /dev/hidraw*, and the next session runs with
++loaddll to reveal injected DLLs. Harness regression: pass.
+
+### Round 16: instrumentation round (branch diag/F-005-state-trace)
+
+Round-15 test: camera STILL leaked, keyboard blocked. Session ground truth with
+the round-16 instruments:
+
+- `dlsym interposed: XGetEventData (lookups=1)` - the scoped-lookup interception
+  ENGAGED; wine fetched 500+ payloads through our XGetEventData hook while
+  blocking.
+- BUT: every sampled payload was evtype 17 (raw KEY, W auto-repeat). NO
+  evtype 13 (raw motion) samples at all.
+- XQueryPointer: ZERO non-bypass calls while blocking (the 500-counter was the
+  overlay's own polling) - wine's GetCursorPos never runs during blocking.
+- Core motion events arrive and are discarded (vis=1 blk=1 on every sample).
+- WINEDEBUG=+mouse produced ZERO journal lines all day despite mouse.c having
+  hot-path TRACEs (pos/pointer-at/warped) - journald capture is unreliable for
+  this volume; the next session captures wine stderr to a FILE via a
+  `sh -c 'exec "$@" 2>/tmp/wine-trace.log' sh %command%` launch wrapper.
+
+Conclusion so far: no pointer data reaches wine through ANY monitored X11 path
+while blocking, yet the camera rotates. Remaining hypothesis: the input enters
+from the Windows side (a module inside the game process calling SendInput-class
+APIs, invisible to X11 hooks). Instruments added for the decisive session:
+XGetEventData per-type counters (rawmotion/rawkey/other, every 500 calls) and
+ALWAYS-on raw-motion logging with pre/post values; wine side captured with
+`WINEDEBUG=+timestamp,+msg,+mouse` (+msg shows WM_MOUSEMOVE/WM_INPUT delivered
+to the game with values).
+
+### Round 15: dlsym-scoped-lookup bypass closed (IMPLEMENTED, branch diag/F-005-state-trace)
+
+Round-14 test result: camera STILL leaked, keyboard still blocked. The session
+log showed: no XI_RawMotion (evtype 13) anywhere (Xlib stream, xcb stream),
+XGetEventData called rarely, core motion frozen, XQueryPointer frozen.
+
+Root cause found in wine 11 source (dlls/winex11.drv):
+- x11drv_main.c:635: `pXGetEventData = dlsym( libx11, "XGetEventData" );` - a
+  SCOPED lookup that never consults global-scope interposition, so the exported
+  XGetEventData hook never saw the raw-event data fetch. Every event-level
+  neutralization was bypassed for the payload.
+- event.c:163: raw events are materialized ONLY via pXGetEventData
+  (`X11DRV_RawMotion` reads `XIRawEvent *event = xev->data`).
+- mouse.c map_raw_event_coords: wine reads `event->valuators.values` (@80) -
+  round 14 zeroed `raw_values` (@88) instead, so even a non-bypassed hook would
+  have missed the camera path.
+
+Fix (both verified):
+1. dlsym hook (XHOOK_EXPORT): scoped lookups of "XGetEventData"/"XFreeEventData"
+   return the layer's hooks; everything else passes through; RTLD_NEXT (our own
+   initialization) resolves the real functions. real_dlsym resolved via
+   dlvsym (compat GLIBC_2.2.5, fallback GLIBC_2.34) - no recursion. Probe
+   verified: with the layer preloaded, dlsym(libX11_handle, "XGetEventData")
+   returns the layer's function address.
+2. XGetEventData hook now zeroes BOTH XIValuatorState.values (@80) AND
+   raw_values (@88) for XI_RawMotion, counted from the mask bits.
+
+Harness regression: layer init, toggle, blocking flips pass; no crash. The
+"dlsym interposed" counter will prove the interception in the Genshin session
+log (vkcube never looks those symbols up, so the harness shows no line).
+
+### Round 14: XCB-level event interposition (IMPLEMENTED, branch diag/F-005-state-trace)
+
+Verified ground truth: Xlib-level blocking is COMPLETE (motion freeze verified:
+29/29 events at frozen coords 960,540; presses kc=255; releases pass). Camera
+still rotates -> deltas flow BELOW Xlib: wine 11 winex11 reads events via XCB
+directly (xcb_wait_for_event/xcb_poll_for_event), bypassing XNextEvent-family
+hooks.
+
+Implementation (x11_hook.cpp, same LD_PRELOAD interposition), built and verified
+in the harness before the Genshin A-E run:
+
+1. Six XCB hooks exported (XHOOK_EXPORT, RTLD_NEXT, gate
+   `isInputBlocked() && !g_isOverlayPolling`): `xcb_wait_for_event`,
+   `xcb_poll_for_event`, `xcb_wait_for_special_event`,
+   `xcb_poll_for_special_event`, `xcb_poll_for_reply`, `xcb_wait_for_reply`
+   (the reply pair also freezes `xcb_query_pointer` replies - response_type 38,
+   root_x/y @16/18, win_x/y @20/22, mask @24 - closing the "XQueryPointer via
+   xcb" hole).
+2. Core events in the xcb buffer: KeyPress -> keycode 255 (0 unsafe, round 8),
+   ButtonPress -> button 0, state zeroed; MotionNotify frozen to the
+   overlay-open snapshot (root_x/y @20/22, event_x/y @24/26); releases pass
+   (key-stuck fix, round 11).
+3. XI2 GenericEvents (response_type 35, evtype @8 in {13,15,16,17,18}): detail
+   (@16), flags (@24) and the raw valuator values region ([36 + valuators_len*4,
+   32 + length*4)) zeroed in the wire buffer. Mask bits kept: "axis moved by 0"
+   is exactly the no-delta payload.
+4. Wire offsets verified against the system headers with compile-time probes
+   (NOT the plan's assumed XEvent offsets - the XEvent shell does NOT preserve
+   the wire body for GenericEvents, xcookie fields overlay it): 
+   `sizeof(xcb_generic_event_t)=36` (full_sequence @32); core detail @1;
+   xcb_query_pointer_reply root_x @16.
+5. XGetEventData hook FIXED (round 14): the previous hand-written XIRawEvent
+   structs shifted every field by 8 bytes (omitted `time`, shrank `serial`),
+   so "zero detail" actually wrote into `time` and the raw-motion loop treated
+   the mask POINTER as the values array (heap-corruption risk). Offsets now
+   verified against XInput2.h: detail @56, XIValuatorState @64 (mask_len @64,
+   mask ptr @72), raw_values @88; the values count comes from the mask bits.
+   Gate simplified to the single-source `isInputBlocked()` (it had been missed
+   by the round-10 gate fix).
+6. Diagnostic: per-hook HOOK_TRACE counters + sampled GE trace (evtype/detail)
+   - if wine does not use xcb at all, the counters prove it and the pivot
+   (gamescope / wine-internals forensics) is data-driven.
+
+Harness regression check (vkcube --wsi xlib + key logger): layer init, overlay
+toggle, blocking flips all pass; no crash; zero host-visible keys while
+blocking. `xcb_poll_for_event` counters show 2500+ calls in the harness - that
+is the NVIDIA Vulkan WSI polling present events (GE evtypes outside the raw set
+are untouched), which also proves the interposition chain works process-wide.
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
    become `ENABLE_VKBASALT=1 LD_PRELOAD=/usr/lib/libvkbasalt-overlay.so %command%`
