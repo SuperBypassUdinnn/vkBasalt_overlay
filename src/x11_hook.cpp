@@ -29,7 +29,7 @@
         if (n == 1 || n % 500 == 0)                                                       \
             vkBasalt::Logger::debug(std::string("x11_hook ") + name + " calls=" +         \
                                     std::to_string(n) + " blocking=" +                    \
-                                    (vkBasalt::isInputBlocked() ? "yes" : "no"));         \
+                                    (inputBlockedNow() ? "yes" : "no"));         \
     } while (0)
 
 // XI2 event type constants - stable ABI values, no XInput2.h needed
@@ -98,6 +98,30 @@ static bool g_overlayWasActive = false;      // Previous frame's overlay-active 
 static int  g_frozenRootX = 0, g_frozenRootY = 0; // Last known position before overlay opened
 static int  g_frozenWinX  = 0, g_frozenWinY  = 0;
 
+// F-005 round 19: the effective blocking gate - the local overlay state OR
+// the state published by the overlay instance in another process. wine's
+// desktop thread (explorer.exe) pumps root-window/raw events with its OWN
+// layer instance, whose local state is always false, so it forwarded real
+// mouse deltas into the session while the game-side hooks blocked perfectly
+// (the camera leak). Instances that block via the shared state adopt the
+// publisher's frozen snapshot so every instance freezes to the same point.
+static bool inputBlockedNow()
+{
+    if (vkBasalt::isInputBlocked())
+        return true;
+
+    int sx = 0, sy = 0;
+    if (vkBasalt::sharedBlockingState(&sx, &sy))
+    {
+        g_frozenRootX = sx;
+        g_frozenRootY = sy;
+        g_frozenWinX = sx;
+        g_frozenWinY = sy;
+        return true;
+    }
+    return false;
+}
+
 // Zero out input event payload so the game processes a "null" event harmlessly.
 // We intentionally DO NOT change event->type — mutating it to ClientMessage
 // corrupts Wine's event state machine and causes stuck keys / input deadlocks.
@@ -145,8 +169,9 @@ extern "C"
     // - No post-close drain needed: releases already flowed through while open.
     static void postProcessFetchedEvent(Display* display, XEvent* event_return, const char* via)
     {
-        bool overlayNowActive = vkBasalt::isInputBlocked();
-        if (overlayNowActive && !g_overlayWasActive)
+        bool overlayNowActive = inputBlockedNow();
+        bool localOverlayState = vkBasalt::isInputBlocked();
+        if (overlayNowActive && !g_overlayWasActive && localOverlayState)
         {
             Window r, c;
             int rx, ry, wx, wy;
@@ -185,7 +210,7 @@ extern "C"
                 " via=" + via +
                 " bypass=" + (g_isOverlayPolling ? "1" : "0") +
                 " vis=" + (vkBasalt::isOverlayActive() ? "1" : "0") +
-                " blk=" + (vkBasalt::isInputBlocked() ? "1" : "0") +
+                " blk=" + (inputBlockedNow() ? "1" : "0") +
                 " tid=" + std::to_string((unsigned long) syscall(SYS_gettid)) + extra);
         }
 
@@ -268,7 +293,7 @@ extern "C"
         {
             result = real_XNextEvent(display, event_return);
             postProcessFetchedEvent(display, event_return, "XNextEvent");
-        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -282,7 +307,7 @@ extern "C"
 
         int result = real_XPeekEvent(display, event_return);
 
-        if (!g_isOverlayPolling && vkBasalt::isInputBlocked())
+        if (!g_isOverlayPolling && inputBlockedNow())
         {
             bool isInput = (event_return->type == KeyPress || event_return->type == KeyRelease || 
                            event_return->type == ButtonPress || event_return->type == ButtonRelease || 
@@ -320,7 +345,7 @@ extern "C"
         if (g_isOverlayPolling)
             return result;
 
-        if (!vkBasalt::isInputBlocked())
+        if (!inputBlockedNow())
             return result;
 
         // Zero button state — no accidental clicks reach the game
@@ -361,9 +386,38 @@ extern "C"
         HOOK_TRACE("XQueryKeymap");
         int result = real_XQueryKeymap(display, keys_return);
 
+        // F-005 round 19: publish the blocking state for the OTHER layer
+        // instances (explorer.exe's desktop thread pumps root-window/raw events
+        // in its own process and must block too). Only the overlay's own
+        // instance publishes - every other instance has isOverlayActive()==false
+        // and would clobber the shared file. The keymap poll runs every frame in
+        // the overlay loop, which doubles as the liveness heartbeat for readers.
+        {
+            static bool s_lastPublished = false;
+            static uint64_t s_pubCount = 0;
+            bool localBlocked = vkBasalt::isInputBlocked();
+            bool overlayVisible = vkBasalt::isOverlayActive();
+
+            if (overlayVisible)
+            {
+                s_pubCount++;
+                if (localBlocked != s_lastPublished || (s_pubCount % 32) == 0)
+                {
+                    vkBasalt::publishBlockingState(localBlocked, g_frozenRootX, g_frozenRootY);
+                    s_lastPublished = localBlocked;
+                }
+            }
+            else if (s_lastPublished)
+            {
+                // overlay closed in this instance: clear the shared state once
+                vkBasalt::publishBlockingState(false, 0, 0);
+                s_lastPublished = false;
+            }
+        }
+
         // Block all keyboard state when overlay is active and wants input
         // BYPASS: Allow if g_isOverlayPolling is true
-        if (!g_isOverlayPolling && vkBasalt::isInputBlocked())
+        if (!g_isOverlayPolling && inputBlockedNow())
         {
             // Zero out entire keymap - no keys pressed
             memset(keys_return, 0, 32);
@@ -433,7 +487,7 @@ extern "C"
         if (g_isOverlayPolling)
             return result;
 
-        if (!vkBasalt::isInputBlocked())
+        if (!inputBlockedNow())
             return result;
 
         // XI2 raw events: cookie->data is an XIRawEvent allocated by libX11's
@@ -538,7 +592,7 @@ extern "C"
         if (!real_XWarpPointer)
             real_XWarpPointer = (XWarpPointer_ptr) dlsym(RTLD_NEXT, "XWarpPointer");
         HOOK_TRACE("XWarpPointer");
-        if (!g_isOverlayPolling && vkBasalt::isInputBlocked())
+        if (!g_isOverlayPolling && inputBlockedNow())
             return 1; // Success - pointer stays where the user put it
         return real_XWarpPointer(display, src_w, dest_w, src_x, src_y,
                                  src_width, src_height, dest_x, dest_y);
@@ -640,7 +694,7 @@ extern "C"
         {
             result = real_XIfEvent(display, event_return, predicate, arg);
             filterFetchedEvent(display, event_return, "XIfEvent");
-        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -655,7 +709,7 @@ extern "C"
         {
             result = real_XCheckIfEvent(display, event_return, predicate, arg);
             filterFetchedEvent(display, event_return, "XCheckIfEvent");
-        } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (result && inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -669,7 +723,7 @@ extern "C"
         {
             result = real_XWindowEvent(display, w, event_mask, event_return);
             filterFetchedEvent(display, event_return, "XWindowEvent");
-        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -683,7 +737,7 @@ extern "C"
         {
             result = real_XCheckWindowEvent(display, w, event_mask, event_return);
             filterFetchedEvent(display, event_return, "XCheckWindowEvent");
-        } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (result && inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -697,7 +751,7 @@ extern "C"
         {
             result = real_XMaskEvent(display, event_mask, event_return);
             filterFetchedEvent(display, event_return, "XMaskEvent");
-        } while (vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -711,7 +765,7 @@ extern "C"
         {
             result = real_XCheckMaskEvent(display, event_mask, event_return);
             filterFetchedEvent(display, event_return, "XCheckMaskEvent");
-        } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
+        } while (result && inputBlockedNow() && event_return->type == MotionNotify);
         return result;
     }
 
@@ -782,7 +836,7 @@ extern "C"
     // Post-process one xcb event with the shared blocking semantics.
     static void postProcessXcbEvent(xcb_generic_event_t* event, const char* via)
     {
-        if (!event || g_isOverlayPolling || !vkBasalt::isInputBlocked())
+        if (!event || g_isOverlayPolling || !inputBlockedNow())
             return;
 
         unsigned char* buf = (unsigned char*) event;
@@ -836,7 +890,7 @@ extern "C"
     // Freeze the pointer position in a xcb_query_pointer REPLY while blocking.
     static void postProcessXcbReply(void* reply, const char* via)
     {
-        if (!reply || g_isOverlayPolling || !vkBasalt::isInputBlocked())
+        if (!reply || g_isOverlayPolling || !inputBlockedNow())
             return;
 
         unsigned char* r = (unsigned char*) reply;

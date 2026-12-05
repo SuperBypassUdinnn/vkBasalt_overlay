@@ -140,7 +140,13 @@ family. Core presses are neutralized (keycode 255 / button 0), core motion is fr
 to the overlay-open snapshot, XI2 raw payloads (evtype 13/15/16/17/18) have detail,
 flags and valuator values zeroed in the wire buffer (total wire size = 32 + length*4),
 and QueryPointer replies (response_type 38) have their pointer position frozen. The
-per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. Type-35
+per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. The
+blocking state is SHARED across layer instances: wine's desktop thread
+(explorer.exe) pumps root-window/raw events in a separate process whose own
+overlay state is always false, so the overlay instance publishes the state (plus
+the frozen cursor snapshot) to `$XDG_RUNTIME_DIR/vkbasalt-block` from the
+XQueryKeymap hook and every instance gates on the local OR shared state
+(`inputBlockedNow()`; 50 ms reader TTL, 3 s mtime staleness). Type-35
 GenericEvents in the Xlib path are neutralized the same way inside the XEvent shell
 wire body (this wine reads the raw payload directly from the shell - XGetEventData is
 bypassed for raw motion; F-005 round 18). Leak

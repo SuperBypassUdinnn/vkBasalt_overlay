@@ -248,6 +248,38 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19: ROOT CAUSE - the desktop thread (explorer.exe) has its own layer instance
+
+Round-18b (shell wire-body neutralization) did NOT stop the leak, and the
+shell-GE gate never matched (0 hits) - the shell really is the cookie view.
+
+The decisive re-read of our OWN layer log exposed what every session had been
+hiding: the XCheckIfEvent counters were NON-MONOTONIC across the file
+(calls=3500 followed by calls=500) - TWO layer instances were writing the same
+log. wine's desktop thread lives in **explorer.exe** (confirmed in the loaddll
+trace, separate wine process): it pumps the root window and the XI2 raw events
+with its OWN layer instance, whose `isInputBlocked()` is ALWAYS false - the
+overlay sets the state only in the game process. So while the game-side hooks
+blocked perfectly (core motion discarded, XGetEventData zeroed, XQueryPointer
+frozen - all the round-16 counters), explorer's unblocked instance read the raw
+mouse deltas and forwarded them into the wine session (SendInput-class), which
+the game received as WM_INPUT - exactly the observed 150-244/s WM_INPUT with
+zero MotionNotify dispatched in the game during the overlay-open window.
+
+This also explains the per-process counters seen all along: the game's
+XGetEventData saw zero raw-motion fetches because EXPLORER's connection is the
+one receiving and fetching them.
+
+Fix (round 19): cross-process blocking state. The overlay instance publishes
+[magic, blocked, frozenRootX, frozenRootY] to `$XDG_RUNTIME_DIR/vkbasalt-block`
+(16 bytes, tmp file + rename) from the XQueryKeymap hook (every frame = the
+reader liveness heartbeat; gated on isOverlayActive() so other processes never
+clobber it). Every layer instance's gate is now `inputBlockedNow()` =
+local `isInputBlocked()` OR `sharedBlockingState()` (50 ms TTL, mtime-staleness
+3 s so a crashed writer reverts to unblocked). Shared instances adopt the
+publisher's frozen snapshot. Snapshot capture stays local to the overlay
+instance. Harness regression: pass; the shared file is written on toggle.
+
 ### Round 18: the shell wire body - wine reads the raw payload WITHOUT XGetEventData
 
 Round-18 session (xalia disabled and VERIFIED absent, GameOverlayRenderer not
