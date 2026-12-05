@@ -248,6 +248,21 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19e: per-process GE census and shell dumps
+
+Round-19d session: `evt rawmotion cursor=` = 0 lines - the XGetEventData hook
+never processed a raw motion event in ANY instance, yet round-18 proved the
+deltas flow at 200/s. The mixed layer log (game + explorer instances
+interleaving into one file, with per-instance counters that looked impossible:
+calls=3500 followed by calls=500) has been corrupting the analysis for
+sessions.
+
+Instruments: every hook trace now carries the pid; the XGetEventData hook keeps
+an evtype census (13/17/other) per instance; postProcessFetchedEvent dumps a
+sampled 40-byte hex view of each GenericEvent shell (cookie view vs wire body
+ground truth). One session with these will attribute the raw motion stream to
+a process and reveal the actual shell layout.
+
 ### Round 19d: the cursor source is the desktop-thread instance itself
 
 Round-19c session: the overlay cursor DISAPPEARED and `evt rawmotion-ge` = 0 -

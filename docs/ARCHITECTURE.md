@@ -152,7 +152,9 @@ XGetEventData hook captures the real pointer position before neutralizing the
 payload and publishes it to `$XDG_RUNTIME_DIR/vkbasalt-block.cursor`, which
 mouse_input.cpp reads while blocking (clamped to the focused window) because
 the game's pointer lock pins the X server cursor that XQueryPointer would
-report (F-005 round 19d). Type-35
+report (F-005 round 19d). Hook traces carry the pid and the XGetEventData hook
+keeps a per-instance GenericEvent evtype census (multiple wine processes
+interleave into one log; F-005 round 19e). Type-35
 GenericEvents in the Xlib path are neutralized the same way inside the XEvent shell
 wire body (this wine reads the raw payload directly from the shell - XGetEventData is
 bypassed for raw motion; F-005 round 18). Leak

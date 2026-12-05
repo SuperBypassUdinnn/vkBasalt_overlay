@@ -29,7 +29,8 @@
         if (n == 1 || n % 500 == 0)                                                       \
             vkBasalt::Logger::debug(std::string("x11_hook ") + name + " calls=" +         \
                                     std::to_string(n) + " blocking=" +                    \
-                                    (inputBlockedNow() ? "yes" : "no"));         \
+                                    (inputBlockedNow() ? "yes" : "no") + " pid=" +        \
+                                    std::to_string((unsigned long) getpid()));   \
     } while (0)
 
 // XI2 event type constants - stable ABI values, no XInput2.h needed
@@ -233,6 +234,24 @@ extern "C"
         {
             unsigned char* b = (unsigned char*) event_return;
             uint16_t evtype = (uint16_t) b[8] | ((uint16_t) b[9] << 8);
+
+            // F-005 round 19e: sampled shell dump - ground truth for where the
+            // raw payload lives (cookie view vs wire body) per process.
+            {
+                static std::atomic<uint64_t> s_dump{0};
+                uint64_t dn = ++s_dump;
+                if (dn == 1 || dn % 200 == 0)
+                {
+                    char hex[128];
+                    for (int i = 0; i < 40; i++)
+                        snprintf(hex + i * 3, 4, "%02x", b[i]);
+                    vkBasalt::Logger::debug(
+                        "evt geshell pid=" + std::to_string((unsigned long) getpid()) +
+                        " cookie.evtype=" + std::to_string(event_return->xcookie.evtype) +
+                        " ext=" + std::to_string(event_return->xcookie.extension) +
+                        " b0..39=" + std::string(hex));
+                }
+            }
             bool rawType = (evtype == XI_RawMotion || evtype == XI_RawButtonPress ||
                             evtype == XI_RawButtonRelease || evtype == XI_RawKeyPress ||
                             evtype == XI_RawKeyRelease);
@@ -485,6 +504,24 @@ extern "C"
 
         HOOK_TRACE("XGetEventData");
         Bool result = real_XGetEventData(display, cookie);
+
+        // F-005 round 19e: GE evtype census across ALL layer instances - the
+        // mixed log made per-process attribution impossible so far.
+        {
+            static std::atomic<uint64_t> s_geAll{0};
+            static std::atomic<uint64_t> s_ge13{0}, s_ge17{0}, s_geOther{0};
+            uint64_t total = ++s_geAll;
+            if (cookie->evtype == XI_RawMotion) ++s_ge13;
+            else if (cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawKeyRelease) ++s_ge17;
+            else ++s_geOther;
+            if (total % 500 == 0)
+                vkBasalt::Logger::debug(
+                    "geteventdata census total=" + std::to_string(total) +
+                    " ev13=" + std::to_string(s_ge13.load()) +
+                    " ev17=" + std::to_string(s_ge17.load()) +
+                    " other=" + std::to_string(s_geOther.load()) +
+                    " pid=" + std::to_string((unsigned long) getpid()));
+        }
 
         if (!result || !cookie)
             return result;
