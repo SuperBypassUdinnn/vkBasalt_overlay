@@ -17,4 +17,8 @@ namespace vkBasalt
     // XDG_RUNTIME_DIR; every other instance reads it with a short TTL.
     void publishBlockingState(bool blocked, int rootX, int rootY);
     bool sharedBlockingState(int* rootX = nullptr, int* rootY = nullptr);
+
+    // F-005 round 19c: the overlay's virtual cursor position, accumulated by
+    // x11_hook.cpp from the XI2 raw motion events (defined in x11_hook.cpp).
+    bool overlayVirtualCursor(int* x, int* y);
 }

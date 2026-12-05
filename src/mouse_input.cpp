@@ -16,17 +16,6 @@ namespace vkBasalt
     static int xiOpcode = 0;
     static float scrollAccumulator = 0.0f;
 
-    // F-005 round 19b: virtual cursor driven by XI2 raw motion deltas.
-    // While the game's pointer lock pins the X server cursor (XQueryPointer
-    // returns a static position), the raw motion events still carry the real
-    // pointer movement; the overlay accumulates them here so its cursor keeps
-    // following the mouse while blocking.
-    static bool vcursorValid = false;         // has a blocked-mode position
-    static bool lastRawValid = false;         // have a previous raw position
-    static double lastRawX = 0.0, lastRawY = 0.0;
-    static bool virtualRootValid = false;     // virtual cursor tracked in root coords
-    static double virtualRootX = 0.0, virtualRootY = 0.0;
-
     MouseState getMouseState()
     {
         MouseState state;
@@ -62,12 +51,8 @@ namespace vkBasalt
                 int major = 2, minor = 0;
                 if (XIQueryVersion(display, &major, &minor) == Success)
                 {
-                    // XI_RawMotion (13) + XI_RawButtonPress (15): raw motion drives
-                    // the overlay's virtual cursor while the game's pointer lock
-                    // pins the server cursor (F-005 round 19b).
-                    unsigned char mask[3] = {0}; // covers event-type bits 0..23
+                    unsigned char mask[XIMaskLen(XI_RawButtonPress)] = {0};
                     XISetMask(mask, XI_RawButtonPress);
-                    XISetMask(mask, XI_RawMotion);
 
                     XIEventMask eventMask = {XIAllMasterDevices, sizeof(mask), mask};
                     XISelectEvents(display, DefaultRootWindow(display), &eventMask, 1);
@@ -76,7 +61,7 @@ namespace vkBasalt
             }
         }
 
-        // Process scroll + raw motion events via XI2.
+        // Process scroll events via XI2 raw button events.
         // Bypass our own hooks: these events feed the overlay, and an active
         // blocking state would otherwise zero them (see F-005 defect D2).
         beginOverlayPolling();
@@ -84,7 +69,7 @@ namespace vkBasalt
         {
             XEvent ev;
             XNextEvent(display, &ev);
-
+            
             if (ev.xcookie.type == GenericEvent && ev.xcookie.extension == xiOpcode &&
                 XGetEventData(display, &ev.xcookie))
             {
@@ -93,41 +78,6 @@ namespace vkBasalt
                     int button = ((XIRawEvent*)ev.xcookie.data)->detail;
                     if (button == 4) scrollAccumulator += 1.0f;
                     else if (button == 5) scrollAccumulator -= 1.0f;
-                }
-                else if (ev.xcookie.evtype == XI_RawMotion)
-                {
-                    // Raw valuators are absolute axis positions; the delta to
-                    // the previous event is the real pointer movement. Iterate
-                    // the mask bits - the values array only covers set bits.
-                    XIRawEvent* raw = (XIRawEvent*)ev.xcookie.data;
-                    if (raw && raw->valuators.values)
-                    {
-                        double nx = lastRawX, ny = lastRawY;
-                        int axis = 0;
-                        const double* vals = raw->valuators.values;
-                        for (int b = 0; b < raw->valuators.mask_len; b++)
-                        {
-                            for (unsigned char m = raw->valuators.mask[b]; m; m >>= 1, axis++)
-                            {
-                                if (m & 1)
-                                {
-                                    if (axis == 0) nx = *vals;
-                                    else if (axis == 1) ny = *vals;
-                                    vals++;
-                                }
-                            }
-                        }
-
-                        if (lastRawValid && virtualRootValid)
-                        {
-                            virtualRootX += nx - lastRawX;
-                            virtualRootY += ny - lastRawY;
-                        }
-                        lastRawX = nx;
-                        lastRawY = ny;
-                        lastRawValid = true;
-                        virtualRootValid = true;
-                    }
                 }
                 XFreeEventData(display, &ev.xcookie);
             }
@@ -157,48 +107,32 @@ namespace vkBasalt
             state.rightButton = mask & Button3Mask;
         }
 
-        // F-005 round 19b: while blocking, the game's pointer lock pins the
-        // X server cursor (XQueryPointer returns a static position), so the
-        // overlay cursor is driven by the accumulated raw-motion deltas
-        // instead, clamped to the focused window.
-        if (vkBasalt::isInputBlocked() && queryResult && virtualRootValid)
+        // F-005 round 19c: while blocking, the game's pointer lock pins the X
+        // server cursor, so XQueryPointer returns a static position. The layer
+        // accumulates the real pointer position from the raw motion events on
+        // the game's own connection; use it for the overlay cursor instead.
+        if (vkBasalt::isInputBlocked() && queryResult)
         {
-            if (!vcursorValid)
+            int vx = 0, vy = 0;
+            if (vkBasalt::overlayVirtualCursor(&vx, &vy))
             {
-                // seed the virtual cursor at the pinned position
-                virtualRootX = rootX;
-                virtualRootY = rootY;
-                vcursorValid = true;
+                int ox = 0, oy = 0;
+                Window childAt = None;
+                XTranslateCoordinates(display, focused, root, 0, 0, &ox, &oy, &childAt);
+
+                unsigned int ww = 0, wh = 0, bw = 0, depth = 0;
+                Window geomRoot = None;
+                int gx = 0, gy = 0;
+                if (XGetGeometry(display, focused, &geomRoot, &gx, &gy, &ww, &wh, &bw, &depth))
+                {
+                    if (vx < gx) vx = gx;
+                    if (vy < gy) vy = gy;
+                    if (vx > gx + (int) ww - 1) vx = gx + (int) ww - 1;
+                    if (vy > gy + (int) wh - 1) vy = gy + (int) wh - 1;
+                    state.x = vx - ox;
+                    state.y = vy - oy;
+                }
             }
-
-            int ox = 0, oy = 0;
-            Window childAt = None;
-            XTranslateCoordinates(display, focused, root, 0, 0, &ox, &oy, &childAt);
-
-            unsigned int ww = 0, wh = 0, bw = 0, depth = 0;
-            Window geomRoot = None;
-            int gx = 0, gy = 0;
-            if (XGetGeometry(display, focused, &geomRoot, &gx, &gy, &ww, &wh, &bw, &depth))
-            {
-                double minX = gx, minY = gy;
-                double maxX = gx + (double) ww - 1;
-                double maxY = gy + (double) wh - 1;
-                if (virtualRootX < minX) virtualRootX = minX;
-                if (virtualRootY < minY) virtualRootY = minY;
-                if (virtualRootX > maxX) virtualRootX = maxX;
-                if (virtualRootY > maxY) virtualRootY = maxY;
-            }
-
-            state.x = (int) (virtualRootX - ox);
-            state.y = (int) (virtualRootY - oy);
-        }
-        else
-        {
-            // unblocked: resync the virtual cursor to the real position
-            virtualRootX = rootX;
-            virtualRootY = rootY;
-            virtualRootValid = queryResult;
-            vcursorValid = false;
         }
 
         state.scrollDelta = scrollAccumulator;

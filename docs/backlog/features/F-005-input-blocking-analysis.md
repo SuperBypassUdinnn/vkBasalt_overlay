@@ -248,6 +248,31 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19c: overlay cursor from the game-connection raw motion (round 19b reverted)
+
+Round-19b verification: the camera stays blocked, but the overlay cursor is
+STILL pinned at center - AND the change regressed menus (no camera input): the
+overlay cursor stuck there too. The regression proved the round-19b source
+wrong: raw motion events do NOT reach the OVERLAY's own connection (its virtual
+cursor never updated), while the game's connection demonstrably receives XI2
+raw events (the ev=17 raw-key samples in the ev traces come from the same
+selection mask that carries XI_RawMotion).
+
+Fix: revert the overlay-connection selection (menus work again) and feed the
+virtual cursor from the GAME's connection instead: postProcessFetchedEvent's
+case 35 now materializes the cookie payload for evtype XI_RawMotion itself
+(XGetEventData is idempotent; our fetch is balanced with XFreeEventData so
+wine's later fetch re-materializes), reads the ABSOLUTE raw valuators with
+mask-safe iteration, and stores them as the overlay's virtual cursor
+(g_overlayCursorX/Y atomics, read via vkBasalt::overlayVirtualCursor by
+mouse_input.cpp, clamped to the focused window while blocking). Absolute
+positions need no delta bookkeeping, and a double fetch by wine is harmless.
+
+An always-on `evt rawmotion-ge` trace counts the raw-motion GEs reaching the
+hook - the next session shows whether they arrive at all (if the count stays
+0, wine's filter_event rejects them before dispatch and the cursor needs yet
+another source).
+
 ### Round 19b: overlay cursor under pointer lock (follow-up to the round-19 fix)
 
 Round-19 verification: the CAMERA IS BLOCKED (the root-cause fix works). One

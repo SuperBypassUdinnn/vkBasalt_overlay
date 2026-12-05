@@ -98,6 +98,15 @@ static bool g_overlayWasActive = false;      // Previous frame's overlay-active 
 static int  g_frozenRootX = 0, g_frozenRootY = 0; // Last known position before overlay opened
 static int  g_frozenWinX  = 0, g_frozenWinY  = 0;
 
+// F-005 round 19c: the overlay's virtual cursor, fed from the XI2 raw motion
+// events arriving on THIS process's connection. The game's pointer lock pins
+// the X server cursor, so XQueryPointer cannot provide a position while
+// blocking; the raw valuators are absolute axis positions and track the real
+// pointer. Written by the event-pump thread, read by the overlay render thread.
+static std::atomic<double> g_overlayCursorX{0.0};
+static std::atomic<double> g_overlayCursorY{0.0};
+static std::atomic<bool> g_overlayCursorValid{false};
+
 // F-005 round 19: the effective blocking gate - the local overlay state OR
 // the state published by the overlay instance in another process. wine's
 // desktop thread (explorer.exe) pumps root-window/raw events with its OWN
@@ -248,6 +257,71 @@ extern "C"
                         "evt shellge evtype=" + std::to_string(evtype) +
                         " deviceid=" + std::to_string(deviceid) +
                         " v@40=" + std::to_string(pre) + " (pre-neutralize)");
+            }
+
+            // F-005 round 19c: the game's pointer lock pins the X server
+            // cursor, so the overlay cannot get the pointer position from
+            // XQueryPointer. The game's own connection DOES receive XI2 raw
+            // motion GEs (the same selection that delivers the raw keys seen
+            // in the ev traces); materialize the cookie payload here and feed
+            // the overlay's virtual cursor with the ABSOLUTE raw position.
+            // XGetEventData is idempotent - a later fetch by wine
+            // re-materializes the same data.
+            if (event_return->xcookie.evtype == XI_RawMotion)
+            {
+                static std::atomic<uint64_t> s_geMotion{0};
+                uint64_t n = ++s_geMotion;
+
+                if (!event_return->xcookie.data && real_XGetEventData)
+                    real_XGetEventData(display, &event_return->xcookie);
+
+                if (event_return->xcookie.data)
+                {
+                    auto* raw = static_cast<unsigned char*>(event_return->xcookie.data);
+                    // XIRawEvent: XIValuatorState @64 (mask_len @64, mask @72,
+                    // values @80) - offsets verified against the system header
+                    // in F-005 rounds 14-15.
+                    const double* vals = nullptr;
+                    std::memcpy(&vals, raw + 80, sizeof(vals));
+                    int maskLen = 0;
+                    unsigned char* maskBytes = nullptr;
+                    std::memcpy(&maskLen, raw + 64, sizeof(maskLen));
+                    std::memcpy(&maskBytes, raw + 72, sizeof(maskBytes));
+
+                    if (vals && maskBytes && maskLen > 0 && maskLen <= 64)
+                    {
+                        int axis = 0;
+                        for (int bi = 0; bi < maskLen && axis <= 1; bi++)
+                        {
+                            for (unsigned char m = maskBytes[bi]; m && axis <= 1; m >>= 1, axis++)
+                            {
+                                if (m & 1)
+                                {
+                                    if (axis == 0)
+                                        g_overlayCursorX.store(vals[0], std::memory_order_relaxed);
+                                    else if (axis == 1)
+                                        g_overlayCursorY.store(vals[0], std::memory_order_relaxed);
+                                    vals++;
+                                }
+                            }
+                        }
+                        g_overlayCursorValid.store(true, std::memory_order_relaxed);
+
+                        if (n == 1 || n % 200 == 0)
+                            vkBasalt::Logger::debug(
+                                "evt rawmotion-ge n=" + std::to_string(n) +
+                                " cursor=(" + std::to_string(g_overlayCursorX.load()) +
+                                "," + std::to_string(g_overlayCursorY.load()) + ")");
+                    }
+
+                    // Balance our own fetch; wine's later XGetEventData
+                    // re-materializes the data from the stored wire event.
+                    if (real_XFreeEventData)
+                    {
+                        real_XFreeEventData(display, &event_return->xcookie);
+                        event_return->xcookie.data = nullptr;
+                    }
+                }
             }
             return;
         }
@@ -1051,3 +1125,17 @@ extern "C"
     }
 
 } // extern "C"
+
+namespace vkBasalt
+{
+    // F-005 round 19c: the overlay reads the virtual cursor position
+    // accumulated from the raw motion events (see x11_hook.cpp case 35).
+    bool overlayVirtualCursor(int* x, int* y)
+    {
+        if (!g_overlayCursorValid.load(std::memory_order_relaxed))
+            return false;
+        if (x) *x = (int) g_overlayCursorX.load(std::memory_order_relaxed);
+        if (y) *y = (int) g_overlayCursorY.load(std::memory_order_relaxed);
+        return true;
+    }
+}
