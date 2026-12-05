@@ -48,13 +48,13 @@ sleep 0.5
 mark() { echo "$(date +%s.%N) $1" >> "$LOG/key.log"; }
 echo "[*] overlay open + keys (~8s, jangan ketik apa pun)"
 mark blocking-on
-DISPLAY="$DISPLAY" xdotool key End; sleep 1.5
+DISPLAY="$DISPLAY" xdotool keydown End; sleep 0.4; DISPLAY="$DISPLAY" xdotool keyup End; sleep 1.2
 for _ in 1 2 3; do
   DISPLAY="$DISPLAY" xdotool keydown w; sleep 0.2; DISPLAY="$DISPLAY" xdotool keyup w; sleep 0.3
   DISPLAY="$DISPLAY" xdotool key Down; sleep 0.2
 done
 mark blocking-off
-DISPLAY="$DISPLAY" xdotool key End; sleep 1
+DISPLAY="$DISPLAY" xdotool keydown End; sleep 0.4; DISPLAY="$DISPLAY" xdotool keyup End; sleep 0.9
 mark after-close
 DISPLAY="$DISPLAY" xdotool keydown w; sleep 0.2; DISPLAY="$DISPLAY" xdotool keyup w
 sleep 0.5
