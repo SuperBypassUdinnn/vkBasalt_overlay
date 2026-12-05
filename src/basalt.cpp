@@ -1106,6 +1106,9 @@ namespace vkBasalt
             if (!inputBlockerInited)
             {
                 initInputBlocker(settingsManager.getOverlayBlockInput());
+                // Restore blocking if the overlay was restored visible from
+                // persistence (F-005: setInputBlocked tracks visibility).
+                setInputBlocked(pLogicalDevice->imguiOverlay->isVisible());
                 inputBlockerInited = true;
             }
         }

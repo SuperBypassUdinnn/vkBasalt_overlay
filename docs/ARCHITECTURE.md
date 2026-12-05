@@ -108,9 +108,10 @@ Without the bypass, an active blocking state neutralizes the overlay's own event
 mouse. Blocking itself is implemented by these in-process interpositions and therefore
 requires the layer to be **preloaded** (`LD_PRELOAD`); loaded only via the Vulkan loader
 (`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005). The blocking gate
-is the `input_blocker` state (overlay visible + `overlayBlockInput` config) — NOT ImGui's
-`WantCapture*` flags, which only cover hover/text-focus and would leave the game receiving
-input while the overlay is open (F-005 defect D3). The library is built with
+is the `input_blocker` state alone (`isInputBlocked()`: overlay visible via
+`setInputBlocked` + `overlayBlockInput` config) — NOT ImGui's `WantCapture*` flags
+(hover/text-focus only, F-005 defect D3) and NOT a per-call `isOverlayActive()`
+iteration, which flickered when called from wine's threads (F-005 round 10). The library is built with
 `gnu_symbol_visibility: 'hidden'`, so every interposition hook MUST carry
 `XHOOK_EXPORT` (`visibility("default")` in `src/x11_hook.cpp`) — an unexported hook
 compiles fine and self-binds for the layer's own calls but is invisible to the game
@@ -137,7 +138,8 @@ neutralized), including XI2 GenericEvents with their post-filter raw detail; the
 overlay's one-shot key flags (including Up/Down) are reset every frame after being fed
 to ImGui. Throttled per-hook call counters
 (`HOOK_TRACE` in `src/x11_hook.cpp`) log invocation counts + blocking state for
-diagnosing whether the game's Xlib calls actually flow through the interpositions.
+diagnosing whether the game's Xlib calls actually flow through the interpositions,
+together with the overlay-visible (`vis`) and blocking (`blk`) states at fetch time.
 
 ## 7. Build & Packaging
 

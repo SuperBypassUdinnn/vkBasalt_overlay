@@ -138,7 +138,7 @@ extern "C"
     // - No post-close drain needed: releases already flowed through while open.
     static void postProcessFetchedEvent(Display* display, XEvent* event_return, const char* via)
     {
-        bool overlayNowActive = vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput();
+        bool overlayNowActive = vkBasalt::isInputBlocked();
         if (overlayNowActive && !g_overlayWasActive)
         {
             if (!g_isOverlayPolling && real_XQueryKeymap)
@@ -179,6 +179,8 @@ extern "C"
                 " kc=" + std::to_string(event_return->xkey.keycode) +
                 " via=" + via +
                 " bypass=" + (g_isOverlayPolling ? "1" : "0") +
+                " vis=" + (vkBasalt::isOverlayActive() ? "1" : "0") +
+                " blk=" + (vkBasalt::isInputBlocked() ? "1" : "0") +
                 " tid=" + std::to_string((unsigned long) syscall(SYS_gettid)) + extra);
         }
 
@@ -231,7 +233,7 @@ extern "C"
 
         int result = real_XPeekEvent(display, event_return);
 
-        if (!g_isOverlayPolling && vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput())
+        if (!g_isOverlayPolling && vkBasalt::isInputBlocked())
         {
             bool isInput = (event_return->type == KeyPress || event_return->type == KeyRelease || 
                            event_return->type == ButtonPress || event_return->type == ButtonRelease || 
@@ -298,7 +300,7 @@ extern "C"
 
         // Block all keyboard state when overlay is active and wants input
         // BYPASS: Allow if g_isOverlayPolling is true
-        if (!g_isOverlayPolling && vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput())
+        if (!g_isOverlayPolling && vkBasalt::isInputBlocked())
         {
             // Zero out entire keymap - no keys pressed
             memset(keys_return, 0, 32);
@@ -428,7 +430,7 @@ extern "C"
         if (!real_XWarpPointer)
             real_XWarpPointer = (XWarpPointer_ptr) dlsym(RTLD_NEXT, "XWarpPointer");
         HOOK_TRACE("XWarpPointer");
-        if (!g_isOverlayPolling && vkBasalt::isOverlayActive() && vkBasalt::shouldBlockInput())
+        if (!g_isOverlayPolling && vkBasalt::isInputBlocked())
             return 1; // Success - pointer stays where the user put it
         return real_XWarpPointer(display, src_w, dest_w, src_x, src_y,
                                  src_width, src_height, dest_x, dest_y);
