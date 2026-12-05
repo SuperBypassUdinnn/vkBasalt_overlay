@@ -248,7 +248,7 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
-### PLAN: XCB-level event interposition (round 14 - next implementation)
+### Round 14: XCB-level event interposition (IMPLEMENTED, branch diag/F-005-state-trace)
 
 Verified ground truth: Xlib-level blocking is COMPLETE (motion freeze verified:
 29/29 events at frozen coords 960,540; presses kc=255; releases pass). Camera
@@ -256,22 +256,46 @@ still rotates -> deltas flow BELOW Xlib: wine 11 winex11 reads events via XCB
 directly (xcb_wait_for_event/xcb_poll_for_event), bypassing XNextEvent-family
 hooks.
 
-Implementation (x11_hook.cpp, same LD_PRELOAD interposition):
-1. Typedefs + real fns: `xcb_wait_for_event`, `xcb_poll_for_event`,
-   `xcb_poll_for_reply`, `xcb_wait_for_special_event`, `xcb_poll_for_special_event`.
-2. Hook each (XHOOK_EXPORT): call real via RTLD_NEXT, then while blocking
-   (isInputBlocked() && !g_isOverlayPolling): if the returned
-   xcb_generic_event_t is an XI2 raw event (response_type == xkb/xi opcode with
-   evtype 13/15/16/17/18), zero detail (@48, int[12]) and valuator values (@88)
-   in the xcb buffer - the verified XEvent offsets apply to the xcb buffer too
-   (the XEvent union's first 32 bytes ARE the xcb_generic_event_t).
-3. Gate: isInputBlocked() && !g_isOverlayPolling (same single-source).
-4. Risk control: filter strictly to XI2 raw evtypes; only when blocking is
-   active; RTLD_NEXT chain (no recursion); in-place rewrite (no alloc changes).
+Implementation (x11_hook.cpp, same LD_PRELOAD interposition), built and verified
+in the harness before the Genshin A-E run:
 
-Verification: rebuild -> harness (vkcube --wsi xlib) -> Genshin A-E protocol.
-The xcb hook also covers libX11's internal xcb reads (double-neutralize,
-harmless).
+1. Six XCB hooks exported (XHOOK_EXPORT, RTLD_NEXT, gate
+   `isInputBlocked() && !g_isOverlayPolling`): `xcb_wait_for_event`,
+   `xcb_poll_for_event`, `xcb_wait_for_special_event`,
+   `xcb_poll_for_special_event`, `xcb_poll_for_reply`, `xcb_wait_for_reply`
+   (the reply pair also freezes `xcb_query_pointer` replies - response_type 38,
+   root_x/y @16/18, win_x/y @20/22, mask @24 - closing the "XQueryPointer via
+   xcb" hole).
+2. Core events in the xcb buffer: KeyPress -> keycode 255 (0 unsafe, round 8),
+   ButtonPress -> button 0, state zeroed; MotionNotify frozen to the
+   overlay-open snapshot (root_x/y @20/22, event_x/y @24/26); releases pass
+   (key-stuck fix, round 11).
+3. XI2 GenericEvents (response_type 35, evtype @8 in {13,15,16,17,18}): detail
+   (@16), flags (@24) and the raw valuator values region ([36 + valuators_len*4,
+   32 + length*4)) zeroed in the wire buffer. Mask bits kept: "axis moved by 0"
+   is exactly the no-delta payload.
+4. Wire offsets verified against the system headers with compile-time probes
+   (NOT the plan's assumed XEvent offsets - the XEvent shell does NOT preserve
+   the wire body for GenericEvents, xcookie fields overlay it): 
+   `sizeof(xcb_generic_event_t)=36` (full_sequence @32); core detail @1;
+   xcb_query_pointer_reply root_x @16.
+5. XGetEventData hook FIXED (round 14): the previous hand-written XIRawEvent
+   structs shifted every field by 8 bytes (omitted `time`, shrank `serial`),
+   so "zero detail" actually wrote into `time` and the raw-motion loop treated
+   the mask POINTER as the values array (heap-corruption risk). Offsets now
+   verified against XInput2.h: detail @56, XIValuatorState @64 (mask_len @64,
+   mask ptr @72), raw_values @88; the values count comes from the mask bits.
+   Gate simplified to the single-source `isInputBlocked()` (it had been missed
+   by the round-10 gate fix).
+6. Diagnostic: per-hook HOOK_TRACE counters + sampled GE trace (evtype/detail)
+   - if wine does not use xcb at all, the counters prove it and the pivot
+   (gamescope / wine-internals forensics) is data-driven.
+
+Harness regression check (vkcube --wsi xlib + key logger): layer init, overlay
+toggle, blocking flips all pass; no crash; zero host-visible keys while
+blocking. `xcb_poll_for_event` counters show 2500+ calls in the harness - that
+is the NVIDIA Vulkan WSI polling present events (GE evtypes outside the raw set
+are untouched), which also proves the interposition chain works process-wide.
 
 1. Document + ship preload: extend the `vkbasalt` wrapper story - Steam launch options
    become `ENABLE_VKBASALT=1 LD_PRELOAD=/usr/lib/libvkbasalt-overlay.so %command%`

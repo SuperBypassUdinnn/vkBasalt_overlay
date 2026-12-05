@@ -2,7 +2,9 @@
 #include "input_blocker.hpp"
 #include "logger.hpp"
 #include <X11/Xlib.h>
+#include <xcb/xcb.h>
 #include <atomic>
+#include <cstdint>
 #include <dlfcn.h>
 #include <cstring>
 #include <sys/syscall.h>
@@ -376,46 +378,50 @@ extern "C"
         if (g_isOverlayPolling)
             return result;
 
-        if (!vkBasalt::isOverlayActive() || !vkBasalt::shouldBlockInput())
+        if (!vkBasalt::isInputBlocked())
             return result;
 
-        // XI2 raw events: zero the detail (button/key number).
-        // The cookie->data layout begins with type+sendEvent+serial+display+extension+evtype+deviceid+sourceid+detail.
-        // Offsetting to 'detail' via the struct is safe here because we only zero one int.
+        // XI2 raw events: cookie->data is an XIRawEvent allocated by libX11's
+        // copy routine. Field offsets are VERIFIED against the system header
+        // XInput2.h (F-005 round 14): detail @56, XIValuatorState @64
+        // (mask_len @64, mask pointer @72), raw_values pointer @88. The
+        // previous hand-written structs shifted every field by 8 bytes (they
+        // omitted `time` and shrank `serial`), so the old neutralization wrote
+        // into time/padding - inert at best, out-of-bounds at worst.
         // Zero PRESSES only: releases pass through so the game's raw-input
         // state clears when keys are let go while the overlay is open.
-        if ((cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawButtonPress) &&
-            cookie->evtype != XI_RawMotion)
+        auto* raw = static_cast<unsigned char*>(cookie->data);
+        if (!raw)
+            return result;
+
+        if (cookie->evtype == XI_RawKeyPress || cookie->evtype == XI_RawButtonPress)
         {
-            // XIRawEvent: 'detail' sits at byte offset 40 (on 64-bit); a stable
-            // cast - layout matches ABI.
-            struct XIRawEventDetail { int type; unsigned serial; Bool send_event;
-                                     void* display; int extension; int evtype;
-                                     int deviceid; int sourceid; int detail; };
-            if (cookie->data)
-            {
-                auto* raw = static_cast<XIRawEventDetail*>(cookie->data);
-                raw->detail = 0;
-            }
+            constexpr ptrdiff_t kDetailOffset = 56; // offsetof(XIRawEvent, detail)
+            int zero = 0;
+            std::memcpy(raw + kDetailOffset, &zero, sizeof(zero));
         }
         else if (cookie->evtype == XI_RawMotion)
         {
-            // Raw motion: zero the valuator values - relative-delta cameras
-            // (Wine Raw Input) read these. values[] is allocated by Xlib right
-            // after the XIRawEvent struct; mask_len covers the axis count.
-            struct XIRawEventFull { int type; unsigned long serial; Bool send_event;
-                                    void* display; int extension; int evtype;
-                                    int deviceid; int sourceid; int detail;
-                                    unsigned long time; int flags; int mask_len;
-                                    void* mask; double* values; };
-            if (cookie->data)
+            // Raw motion: zero the raw valuator values - relative-delta
+            // cameras (wine Raw Input) read these. The axis count comes from
+            // the valuator mask bits; raw_values is allocated right after the
+            // struct by libX11's copy routine.
+            constexpr ptrdiff_t kMaskLenOffset   = 64; // XIValuatorState.mask_len
+            constexpr ptrdiff_t kMaskPtrOffset   = 72; // XIValuatorState.mask
+            constexpr ptrdiff_t kRawValuesOffset = 88; // XIRawEvent.raw_values
+            int maskLen = 0;
+            unsigned char* mask = nullptr;
+            double* rawValues = nullptr;
+            std::memcpy(&maskLen, raw + kMaskLenOffset, sizeof(maskLen));
+            std::memcpy(&mask, raw + kMaskPtrOffset, sizeof(mask));
+            std::memcpy(&rawValues, raw + kRawValuesOffset, sizeof(rawValues));
+            if (rawValues && mask && maskLen > 0 && maskLen <= 64)
             {
-                auto* raw = static_cast<XIRawEventFull*>(cookie->data);
-                if (raw->values && raw->mask_len > 0)
-                {
-                    for (int i = 0; i < raw->mask_len * 8; i++)
-                        raw->values[i] = 0.0;
-                }
+                int axis = 0;
+                for (int b = 0; b < maskLen; b++)
+                    for (unsigned char m = mask[b]; m; m >>= 1, axis++)
+                        if (m & 1)
+                            rawValues[axis] = 0.0;
             }
         }
 
@@ -566,6 +572,210 @@ extern "C"
             filterFetchedEvent(display, event_return, "XCheckMaskEvent");
         } while (result && vkBasalt::isInputBlocked() && event_return->type == MotionNotify);
         return result;
+    }
+
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // XCB-level event interposition (F-005 round 14).
+    //
+    // Round-13 ground truth: Xlib-level blocking is COMPLETE (29/29 core motion
+    // events frozen; presses kc=255; releases pass) yet the camera still rotates.
+    // The deltas flow below the Xlib fetch family: wine 11 can read the shared
+    // xcb connection directly (xcb_wait_for_event/xcb_poll_for_event/...),
+    // bypassing every Xlib hook. These hooks neutralize input payloads inside
+    // the xcb buffers themselves; the HOOK_TRACE counters also prove whether
+    // wine actually uses this path at all.
+    //
+    // Wire offsets verified against the system headers (F-005 round 14):
+    //   xcb_generic_event_t = 36 bytes (full_sequence @32). Core events:
+    //   keycode/button detail @1, root_x/y @20/22, event_x/y @24/26, state @28.
+    //   XI2 GenericEvent: evtype @8, detail @16, valuators_len @22, flags @24,
+    //   mask @36, raw values after the mask; total wire size = 32 + length*4.
+    //   xcb_query_pointer reply: root_x/y @16/18, win_x/y @20/22, mask @24.
+    // Blocking semantics mirror the Xlib path: presses neutralized, releases
+    // pass (key-stuck fix), motion frozen to the overlay-open snapshot.
+
+    typedef xcb_generic_event_t* (*xcb_wait_for_event_ptr)(xcb_connection_t*);
+    typedef xcb_generic_event_t* (*xcb_poll_for_event_ptr)(xcb_connection_t*);
+    typedef xcb_generic_event_t* (*xcb_wait_for_special_event_ptr)(xcb_connection_t*, xcb_special_event_t*);
+    typedef xcb_generic_event_t* (*xcb_poll_for_special_event_ptr)(xcb_connection_t*, xcb_special_event_t*);
+    typedef int   (*xcb_poll_for_reply_ptr)(xcb_connection_t*, unsigned int, void**, xcb_generic_error_t**);
+    typedef void* (*xcb_wait_for_reply_ptr)(xcb_connection_t*, unsigned int, xcb_generic_error_t**);
+
+    static xcb_wait_for_event_ptr         real_xcb_wait_for_event         = nullptr;
+    static xcb_poll_for_event_ptr         real_xcb_poll_for_event         = nullptr;
+    static xcb_wait_for_special_event_ptr real_xcb_wait_for_special_event = nullptr;
+    static xcb_poll_for_special_event_ptr real_xcb_poll_for_special_event = nullptr;
+    static xcb_poll_for_reply_ptr         real_xcb_poll_for_reply         = nullptr;
+    static xcb_wait_for_reply_ptr         real_xcb_wait_for_reply         = nullptr;
+
+    // Event-type constants come from xcb.h/xproto.h macros (XCB_GE_GENERIC 35,
+    // XCB_KEY_PRESS 2, XCB_BUTTON_PRESS 4, XCB_MOTION_NOTIFY 6, ...). Replies
+    // carry the request opcode as their response_type, so a QueryPointer
+    // reply is identified by XCB_QUERY_POINTER (38).
+
+    // Zero the raw valuator values (and detail/flags) of an XI2 raw event in a
+    // wire-format buffer. `cap` bounds the writable region (sizeof(XEvent)=192
+    // for the XEvent shell; the exact wire size for xcb buffers). Mask bits are
+    // kept: "axis moved, by 0" is exactly the no-delta payload we want.
+    static void neutralizeXcbRawBody(unsigned char* buf, size_t cap)
+    {
+        uint16_t evtype = (uint16_t) buf[8] | ((uint16_t) buf[9] << 8);
+        if (evtype != XI_RawMotion && evtype != XI_RawButtonPress &&
+            evtype != XI_RawButtonRelease && evtype != XI_RawKeyPress &&
+            evtype != XI_RawKeyRelease)
+            return;
+
+        std::memset(buf + 16, 0, 4); // detail
+        std::memset(buf + 24, 0, 4); // flags
+
+        uint32_t length = 0;
+        std::memcpy(&length, buf + 4, sizeof(length));
+        uint16_t valuatorsLen = (uint16_t) buf[22] | ((uint16_t) buf[23] << 8);
+        size_t valuesStart = 36 + (size_t) valuatorsLen * 4;
+        size_t wireEnd = 32 + (size_t) length * 4;
+        size_t end = wireEnd < cap ? wireEnd : cap;
+        if (valuesStart < end)
+            std::memset(buf + valuesStart, 0, end - valuesStart);
+    }
+
+    // Post-process one xcb event with the shared blocking semantics.
+    static void postProcessXcbEvent(xcb_generic_event_t* event, const char* via)
+    {
+        if (!event || g_isOverlayPolling || !vkBasalt::isInputBlocked())
+            return;
+
+        unsigned char* buf = (unsigned char*) event;
+        if (buf[0] == XCB_GE_GENERIC)
+        {
+            neutralizeXcbRawBody(buf, SIZE_MAX);
+            static std::atomic<uint64_t> s_geSeen{0};
+            uint64_t n = ++s_geSeen;
+            if (n == 1 || n % 200 == 0)
+            {
+                uint16_t evtype = (uint16_t) buf[8] | ((uint16_t) buf[9] << 8);
+                uint32_t detail = 0;
+                std::memcpy(&detail, buf + 16, sizeof(detail));
+                vkBasalt::Logger::debug(
+                    "xcb evt GE evtype=" + std::to_string(evtype) +
+                    " detail=" + std::to_string(detail) +
+                    " via=" + via);
+            }
+            return;
+        }
+
+        switch (buf[0])
+        {
+        case XCB_KEY_PRESS:
+            buf[1] = 255; // keycode 255 = unmapped (0 proved unsafe, F-005 round 8)
+            std::memset(buf + 28, 0, 2); // state
+            return;
+        case XCB_BUTTON_PRESS:
+            buf[1] = 0; // button 0 = not a real button
+            std::memset(buf + 28, 0, 2);
+            return;
+        case XCB_MOTION_NOTIFY:
+        {
+            // Freeze to the overlay-open snapshot: constant coordinates make
+            // every relative delta zero. (If wine never fetches through Xlib,
+            // the snapshot stays (0,0) - still constant, still no rotation.)
+            int16_t rx = (int16_t) g_frozenRootX, ry = (int16_t) g_frozenRootY;
+            int16_t wx = (int16_t) g_frozenWinX,  wy = (int16_t) g_frozenWinY;
+            std::memcpy(buf + 20, &rx, 2); // root_x
+            std::memcpy(buf + 22, &ry, 2); // root_y
+            std::memcpy(buf + 24, &wx, 2); // event_x
+            std::memcpy(buf + 26, &wy, 2); // event_y
+            std::memset(buf + 28, 0, 2);   // state
+            return;
+        }
+        default:
+            return; // releases pass (key-stuck fix, round 11)
+        }
+    }
+
+    // Freeze the pointer position in a xcb_query_pointer REPLY while blocking.
+    static void postProcessXcbReply(void* reply, const char* via)
+    {
+        if (!reply || g_isOverlayPolling || !vkBasalt::isInputBlocked())
+            return;
+
+        unsigned char* r = (unsigned char*) reply;
+        if (r[0] != XCB_QUERY_POINTER) // reply response_type = request opcode
+            return;
+
+        int16_t rx = (int16_t) g_frozenRootX, ry = (int16_t) g_frozenRootY;
+        int16_t wx = (int16_t) g_frozenWinX,  wy = (int16_t) g_frozenWinY;
+        std::memcpy(r + 16, &rx, 2); // root_x
+        std::memcpy(r + 18, &ry, 2); // root_y
+        std::memcpy(r + 20, &wx, 2); // win_x
+        std::memcpy(r + 22, &wy, 2); // win_y
+        std::memset(r + 24, 0, 2);   // button/modifier mask
+    }
+
+    XHOOK_EXPORT xcb_generic_event_t* xcb_wait_for_event(xcb_connection_t* connection)
+    {
+        if (!real_xcb_wait_for_event)
+            real_xcb_wait_for_event = (xcb_wait_for_event_ptr) dlsym(RTLD_NEXT, "xcb_wait_for_event");
+        HOOK_TRACE("xcb_wait_for_event");
+        xcb_generic_event_t* event = real_xcb_wait_for_event(connection);
+        postProcessXcbEvent(event, "xcb_wait_for_event");
+        return event;
+    }
+
+    XHOOK_EXPORT xcb_generic_event_t* xcb_poll_for_event(xcb_connection_t* connection)
+    {
+        if (!real_xcb_poll_for_event)
+            real_xcb_poll_for_event = (xcb_poll_for_event_ptr) dlsym(RTLD_NEXT, "xcb_poll_for_event");
+        HOOK_TRACE("xcb_poll_for_event");
+        xcb_generic_event_t* event = real_xcb_poll_for_event(connection);
+        postProcessXcbEvent(event, "xcb_poll_for_event");
+        return event;
+    }
+
+    XHOOK_EXPORT xcb_generic_event_t* xcb_wait_for_special_event(xcb_connection_t* connection,
+                                                                 xcb_special_event_t* special_event)
+    {
+        if (!real_xcb_wait_for_special_event)
+            real_xcb_wait_for_special_event =
+                (xcb_wait_for_special_event_ptr) dlsym(RTLD_NEXT, "xcb_wait_for_special_event");
+        HOOK_TRACE("xcb_wait_for_special_event");
+        xcb_generic_event_t* event = real_xcb_wait_for_special_event(connection, special_event);
+        postProcessXcbEvent(event, "xcb_wait_for_special_event");
+        return event;
+    }
+
+    XHOOK_EXPORT xcb_generic_event_t* xcb_poll_for_special_event(xcb_connection_t* connection,
+                                                                 xcb_special_event_t* special_event)
+    {
+        if (!real_xcb_poll_for_special_event)
+            real_xcb_poll_for_special_event =
+                (xcb_poll_for_special_event_ptr) dlsym(RTLD_NEXT, "xcb_poll_for_special_event");
+        HOOK_TRACE("xcb_poll_for_special_event");
+        xcb_generic_event_t* event = real_xcb_poll_for_special_event(connection, special_event);
+        postProcessXcbEvent(event, "xcb_poll_for_special_event");
+        return event;
+    }
+
+    XHOOK_EXPORT int xcb_poll_for_reply(xcb_connection_t* connection, unsigned int request,
+                                        void** reply, xcb_generic_error_t** error)
+    {
+        if (!real_xcb_poll_for_reply)
+            real_xcb_poll_for_reply = (xcb_poll_for_reply_ptr) dlsym(RTLD_NEXT, "xcb_poll_for_reply");
+        HOOK_TRACE("xcb_poll_for_reply");
+        int result = real_xcb_poll_for_reply(connection, request, reply, error);
+        if (result == 1)
+            postProcessXcbReply(reply ? *reply : nullptr, "xcb_poll_for_reply");
+        return result;
+    }
+
+    XHOOK_EXPORT void* xcb_wait_for_reply(xcb_connection_t* connection, unsigned int request,
+                                          xcb_generic_error_t** error)
+    {
+        if (!real_xcb_wait_for_reply)
+            real_xcb_wait_for_reply = (xcb_wait_for_reply_ptr) dlsym(RTLD_NEXT, "xcb_wait_for_reply");
+        HOOK_TRACE("xcb_wait_for_reply");
+        void* reply = real_xcb_wait_for_reply(connection, request, error);
+        postProcessXcbReply(reply, "xcb_wait_for_reply");
+        return reply;
     }
 
 } // extern "C"

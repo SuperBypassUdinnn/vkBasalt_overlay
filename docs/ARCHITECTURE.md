@@ -49,6 +49,7 @@ Intercepted Vulkan functions and their responsibilities:
 | `vkCreateWaylandSurfaceKHR` / `vkCreateXlibSurfaceKHR` / `vkCreateXcbSurfaceKHR` | Session detection only; call is forwarded untouched |
 | `XNextEvent` / `XPeekEvent` / `XIfEvent` / `XCheckIfEvent` / `XWindowEvent` / `XCheckWindowEvent` / `XMaskEvent` / `XCheckMaskEvent` (Xlib interpositions) | Input blocking: neutralize game-visible events while the overlay is active. The event-fetch family (XIfEvent et al.) is required because this wine build reads its queue through `XIfEvent`, not `XNextEvent` (F-005 round 3). |
 | `XQueryKeymap` / `XQueryPointer` / `XGetEventData` | Fake key state / freeze pointer / zero XI2 raw details for the game |
+| `xcb_wait_for_event` / `xcb_poll_for_event` / `xcb_wait_for_special_event` / `xcb_poll_for_special_event` / `xcb_poll_for_reply` / `xcb_wait_for_reply` (XCB interpositions) | Same blocking semantics applied inside the xcb buffers themselves: wine 11 can read the shared xcb connection directly, bypassing the Xlib family (F-005 round 14). Core presses neutralized, motion frozen, XI2 raw payloads zeroed, QueryPointer replies frozen. |
 
 Surface creation interceptors record **which surface type the game actually created**
 (`SurfaceKind`) into `session_detector`. The first call wins; the environment
@@ -120,11 +121,20 @@ every event hook): key/button PRESSES are neutralized; ALL releases pass through
 with their real keycode so the game's key state clears even for keys held at
 overlay-open (the racy at-open keymap snapshot was removed - F-005 round 11);
 `XI_RawMotion` valuators are zeroed in the `XGetEventData` hook so relative-delta
-cameras stop while the overlay is open. The ImGui overlay enables
+cameras stop while the overlay is open (XIRawEvent offsets verified against the
+system header in F-005 round 14: detail @56, valuator mask @72, raw_values @88 -
+the previous hand-written structs shifted every field by 8 bytes and were inert). The ImGui overlay enables
 `NavEnableKeyboard` and captures Up/Down arrows so the GUI is keyboard-navigable.
 Neutralized key events remap to keycode 255 (unmapped) — keycode 0 is unsafe because
 wine's XkbKeycodeToKeysym(0) reads out of bounds and produced real keysyms (F-005
-round 8). The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
+round 8). XCB-level interposition applies the same semantics inside the xcb buffers:
+round-13 proved Xlib-level blocking complete (29/29 motion events frozen) while the
+camera still rotated, so deltas can flow through direct xcb reads below the Xlib
+family. Core presses are neutralized (keycode 255 / button 0), core motion is frozen
+to the overlay-open snapshot, XI2 raw payloads (evtype 13/15/16/17/18) have detail,
+flags and valuator values zeroed in the wire buffer (total wire size = 32 + length*4),
+and QueryPointer replies (response_type 38) have their pointer position frozen. The
+per-hook `HOOK_TRACE` counters prove whether the game actually uses this path. The overlay GUI supports keyboard tab switching (F1 Effects, F2 Settings,
 F3 Shaders, F4 Diagnostics) and Esc to re-focus the current tab (resets nav and
 exits a focused list). The `input_blocker` state (`shouldBlock`) persists across
 settings re-initialization — resetting it there silently disengaged blocking while
