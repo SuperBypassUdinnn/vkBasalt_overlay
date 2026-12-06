@@ -25,6 +25,14 @@ namespace vkBasalt
                   std::vector<VkImage> outputImages,
                   Config*              pConfig);
         ~CasEffect();
+
+    private:
+        // Specialization data must outlive the constructor: the base class
+        // keeps pFragmentSpecInfo for pipeline creation (cppcheck
+        // danglingLifetime, F-005 scaffolding).
+        float                    casSharpnessValue = 0.4f;
+        VkSpecializationMapEntry sharpnessMapEntry{};
+        VkSpecializationInfo     fragmentSpecializationInfo{};
     };
 } // namespace vkBasalt
 

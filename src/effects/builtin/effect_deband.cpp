@@ -25,18 +25,6 @@ namespace vkBasalt
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = deband_frag;
 
-        struct
-        {
-            float   screenWidth;
-            float   screenHeight;
-            float   reverseScreenWidth;
-            float   reverseScreenHeight;
-            float   debandAvgdiff;
-            float   debandMaxdiff;
-            float   debandMiddiff;
-            float   range;
-            int32_t iterations;
-        } debandOptions{};
 
         debandOptions.screenWidth         = (float) imageExtent.width;
         debandOptions.screenHeight        = (float) imageExtent.height;
@@ -50,7 +38,7 @@ namespace vkBasalt
         debandOptions.range         = pConfig->getOption<float>("debandRange", 16.0f);
         debandOptions.iterations    = pConfig->getOption<int32_t>("debandIterations", 4);
 
-        std::vector<VkSpecializationMapEntry> specMapEntrys(9);
+        specMapEntrys.resize(9);
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)
         {
             specMapEntrys[i].constantID = i;
@@ -58,7 +46,6 @@ namespace vkBasalt
             specMapEntrys[i].size       = sizeof(float);
         }
 
-        VkSpecializationInfo specializationInfo;
         specializationInfo.mapEntryCount = specMapEntrys.size();
         specializationInfo.pMapEntries   = specMapEntrys.data();
         specializationInfo.dataSize      = sizeof(debandOptions);

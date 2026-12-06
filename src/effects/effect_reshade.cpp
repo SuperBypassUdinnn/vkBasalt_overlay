@@ -550,7 +550,10 @@ namespace vkBasalt
             renderPassBeginInfo.framebuffer     = VK_NULL_HANDLE; // changed at apply time
             renderPassBeginInfo.renderArea      = scissor;
             renderPassBeginInfo.clearValueCount = attachmentDescriptions.size();
-            VkClearValue clearValues[9]         = {};
+            // All zeros and never mutated: one static array serves every
+            // entry without dangling out of this scope (cppcheck
+            // danglingLifetime, F-005 scaffolding).
+            static VkClearValue clearValues[9]  = {};
             renderPassBeginInfo.pClearValues    = clearValues;
 
             renderPassBeginInfos.push_back(renderPassBeginInfo);

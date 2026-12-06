@@ -23,9 +23,9 @@ namespace vkBasalt
         VkPhysicalDevice         physicalDevice;
         VkInstance               instance;
         VkQueue                  queue;
-        uint32_t                 queueFamilyIndex;
+        uint32_t                 queueFamilyIndex = 0;
         VkCommandPool            commandPool;
-        bool                     supportsMutableFormat;
+        bool                     supportsMutableFormat = false;
         std::vector<VkImage>     depthImages;
         std::vector<VkFormat>    depthFormats;
         std::vector<VkImageView> depthImageViews;

@@ -23,21 +23,19 @@ namespace vkBasalt
                          Config*              pConfig)
     {
 
-        float sharpness = pConfig->getOption<float>("casSharpness", 0.4f);
+        casSharpnessValue = pConfig->getOption<float>("casSharpness", 0.4f);
 
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = cas_frag;
 
-        VkSpecializationMapEntry sharpnessMapEntry;
         sharpnessMapEntry.constantID = 0;
         sharpnessMapEntry.offset     = 0;
         sharpnessMapEntry.size       = sizeof(float);
 
-        VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = 1;
         fragmentSpecializationInfo.pMapEntries   = &sharpnessMapEntry;
         fragmentSpecializationInfo.dataSize      = sizeof(float);
-        fragmentSpecializationInfo.pData         = &sharpness;
+        fragmentSpecializationInfo.pData         = &casSharpnessValue;
 
         pVertexSpecInfo   = nullptr;
         pFragmentSpecInfo = &fragmentSpecializationInfo;

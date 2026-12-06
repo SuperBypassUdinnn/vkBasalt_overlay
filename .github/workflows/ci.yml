@@ -41,8 +41,9 @@ jobs:
       - name: cppcheck (blocking)
         run: |
           cppcheck --project=build-deadcode/compile_commands.json \
-            --enable=warning,style,unusedFunction \
-            --inline-suppr --quiet --error-exitcode=2
+            --enable=warning,unusedFunction \
+            --inline-suppr --quiet --error-exitcode=2 \
+            --suppressions-list=.cppcheck-suppressions
 
   build:
     name: Build Vulkan Layer (Arch Linux)

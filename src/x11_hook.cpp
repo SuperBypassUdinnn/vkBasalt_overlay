@@ -236,7 +236,7 @@ extern "C"
         // mangled cookie shell can never match.
         case 35:
         {
-            unsigned char* b = (unsigned char*) event_return;
+            auto* b = reinterpret_cast<unsigned char*>(event_return);
             uint16_t evtype = (uint16_t) b[8] | ((uint16_t) b[9] << 8);
             bool rawType = (evtype == XI_RawMotion || evtype == XI_RawButtonPress ||
                             evtype == XI_RawButtonRelease || evtype == XI_RawKeyPress ||
@@ -873,7 +873,7 @@ extern "C"
         if (!event || g_isOverlayPolling || !inputBlockedNow())
             return;
 
-        unsigned char* buf = (unsigned char*) event;
+        auto* buf = reinterpret_cast<unsigned char*>(event);
         if (buf[0] == XCB_GE_GENERIC)
         {
             neutralizeXcbRawBody(buf, SIZE_MAX);

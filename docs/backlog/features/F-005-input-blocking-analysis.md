@@ -248,6 +248,29 @@ cleared after re-pressing them. Root causes + fixes:
 
 ## 7. Fix Directions (for the follow-up PR)
 
+### Round 19h: cppcheck gate baseline - our-code findings fixed
+
+The first CI run of the blocking dead-code job surfaced ~1,700 findings:
+almost entirely vendored trees (imgui ~1,400, reshade parser, stb) plus a
+style-class backlog in our own code. Dispositions:
+
+- Vendored trees (src/imgui, src/reshade, src/stb_image.h,
+  src/stb_image_dds.h) excluded via `.cppcheck-suppressions` with rationale
+  (upstream code, updated only through upstream releases; the ReShade parser
+  was vendored in 2020 and upstream has since rewritten the pipeline, so an
+  "update" is a port, not a bump).
+- unusedFunction suppressed project-wide with rationale: the layer is a
+  hook-interposed library - wine and the Vulkan loader call the exports
+  through symbol interposition, invisible to whole-program analysis.
+- Our-code fixes: uninitialized members (logger, logical_device,
+  logical_swapchain, builtin_effects), dangling specialization data in the
+  built-in effects (cas/deband/dls/fxaa/lut now hold the data as members),
+  a dangling pClearValues in effect_reshade's render-pass infos, C-casts in
+  shader.cpp/x11_hook.cpp, a missing null guard in view_main, and the
+  preprocessorErrorDirective/objectIndex FPs documented in the suppression
+  file. The build-verify/build-xwayland compile databases were regenerated
+  for the post-move source tree.
+
 ### Round 19g: virtual-cursor source reverted; lock-semantics instrument added
 
 Round-19f verification: in-game cursor still pinned at center (the captured

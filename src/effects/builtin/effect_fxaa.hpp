@@ -25,6 +25,13 @@ namespace vkBasalt
                    std::vector<VkImage> outputImages,
                    Config*              pConfig);
         ~FxaaEffect();
+
+    private:
+        // Specialization data must outlive the constructor (cppcheck
+        // danglingLifetime, F-005 scaffolding).
+        std::vector<VkSpecializationMapEntry> specMapEntrys;
+        std::vector<float>                    specData;
+        VkSpecializationInfo                  fragmentSpecializationInfo{};
     };
 } // namespace vkBasalt
 

@@ -76,7 +76,9 @@ Rules:
    the upgrade (its post-install scriptlet needs a secret key the container
    does not have). The build job uploads its layer artifact on pull requests
    only - master pushes validate the merged state, while the published binary
-   comes from the release workflow.
+   comes from the release workflow. cppcheck suppressions live in
+   `.cppcheck-suppressions` (vendored imgui/reshade/stb trees, hook-interposed
+   unusedFunction, and two documented false positives).
 4. When a release is cut, archive plans marked `Merged` into
    `.planning/archive/<version>/` per the archiving trigger in `AGENTS.md`.
 
