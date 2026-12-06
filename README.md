@@ -95,13 +95,11 @@ You must uninstall the original vkBasalt first: both use the same
 `ENABLE_VKBASALT` environment variable and cannot coexist (see
 [why](#why-cant-this-fork-coexist-with-original-vkbasalt)).
 
-**AUR**
-
-```bash
-yay -S vkbasalt-overlay-git
-```
-
 **From source**
+
+There is no package for this fork yet: the AUR `vkbasalt-overlay-git` package
+tracks [Boux/vkBasalt_overlay](https://github.com/Boux/vkBasalt_overlay)
+(upstream), not this repository. Build from source:
 
 ```bash
 git clone https://github.com/SuperBypassUdinnn/vkBasalt_overlay.git
