@@ -81,6 +81,7 @@ jobs:
           print(f"layer OK: {name}")
           EOF
       - name: Upload layer artifact
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: libvkbasalt-overlay
