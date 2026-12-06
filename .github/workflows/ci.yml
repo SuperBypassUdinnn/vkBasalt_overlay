@@ -31,7 +31,9 @@ jobs:
       - name: Install dependencies
         run: |
           pacman-key --init >/dev/null 2>&1 || true
-          pacman -Syu --noconfirm --ignore archlinux-keyring meson ninja cppcheck python git
+          pacman -Syu --noconfirm --ignore archlinux-keyring \
+            meson ninja glslang vulkan-headers vulkan-icd-loader \
+            libx11 libxi libxfixes spirv-headers cppcheck python git
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Configure (compile database)

@@ -70,7 +70,8 @@ Rules:
 3. Regular CI (verification + binary build on PRs/pushes to `master`) is unaffected;
    release branches do not re-trigger it. The CI quality gate runs three jobs:
    docs/backlog verification, blocking cppcheck dead-code analysis (via the
-   compile database), and the Arch Linux build with layer smoke checks. The
+   compile database, full build dependencies required for meson setup), and
+   the Arch Linux build with layer smoke checks. The
    container jobs init the pacman keyring and exclude `archlinux-keyring` from
    the upgrade (its post-install scriptlet needs a secret key the container
    does not have).
