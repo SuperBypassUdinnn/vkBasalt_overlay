@@ -68,7 +68,17 @@ Rules:
 2. The published tag is `v<version>` (e.g. `v0.1.0`); release notes are generated from
    merged PRs, so keep PR titles meaningful.
 3. Regular CI (verification + binary build on PRs/pushes to `master`) is unaffected;
-   release branches do not re-trigger it.
+   release branches do not re-trigger it. The CI quality gate runs three jobs:
+   docs/backlog verification, blocking cppcheck dead-code analysis (via the
+   compile database, full build dependencies required for meson setup), and
+   the Arch Linux build with layer smoke checks. The
+   container jobs init the pacman keyring and exclude `archlinux-keyring` from
+   the upgrade (its post-install scriptlet needs a secret key the container
+   does not have). The build job uploads its layer artifact on pull requests
+   only - master pushes validate the merged state, while the published binary
+   comes from the release workflow. cppcheck suppressions live in
+   `.cppcheck-suppressions` (vendored imgui/reshade/stb trees, hook-interposed
+   unusedFunction, and two documented false positives).
 4. When a release is cut, archive plans marked `Merged` into
    `.planning/archive/<version>/` per the archiving trigger in `AGENTS.md`.
 

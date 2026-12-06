@@ -29,7 +29,7 @@ namespace vkBasalt
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = fxaa_frag;
 
-        std::vector<VkSpecializationMapEntry> specMapEntrys(5);
+        specMapEntrys.resize(5);
 
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)
         {
@@ -37,10 +37,9 @@ namespace vkBasalt
             specMapEntrys[i].offset     = sizeof(float) * i;
             specMapEntrys[i].size       = sizeof(float);
         }
-        std::vector<float> specData = {
+        specData = {
             fxaaQualitySubpix, fxaaQualityEdgeThreshold, fxaaQualityEdgeThresholdMin, (float) imageExtent.width, (float) imageExtent.height};
 
-        VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = specMapEntrys.size();
         fragmentSpecializationInfo.pMapEntries   = specMapEntrys.data();
         fragmentSpecializationInfo.dataSize      = sizeof(float) * specData.size();

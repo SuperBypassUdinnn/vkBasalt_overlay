@@ -281,6 +281,10 @@ namespace vkBasalt
             }
 
             // Show parameters for this effect
+            if (!pEffectRegistry)
+            {
+                continue; // same guard as the preprocessor section above
+            }
             auto effectParams = pEffectRegistry->getParametersForEffect(effectName);
             for (size_t paramIdx = 0; paramIdx < effectParams.size(); paramIdx++)
             {

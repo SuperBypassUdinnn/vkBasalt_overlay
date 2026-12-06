@@ -26,7 +26,7 @@ namespace vkBasalt
     // Log entry for history
     struct LogEntry
     {
-        LogLevel level;
+        LogLevel level = LogLevel::Info;
         std::string message;
     };
 

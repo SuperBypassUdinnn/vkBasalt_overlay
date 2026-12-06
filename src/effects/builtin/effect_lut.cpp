@@ -66,16 +66,15 @@ namespace vkBasalt
             }
         }
 
-        std::vector<VkSpecializationMapEntry> specMapEntrys(2);
+        specMapEntrys.resize(2);
         for (uint32_t i = 0; i < specMapEntrys.size(); i++)
         {
             specMapEntrys[i].constantID = i;
             specMapEntrys[i].offset     = sizeof(int32_t) * i;
             specMapEntrys[i].size       = sizeof(int32_t);
         }
-        std::vector<int32_t> specData = {height, usingPNG};
+        specData = {height, usingPNG};
 
-        VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = specMapEntrys.size();
         fragmentSpecializationInfo.pMapEntries   = specMapEntrys.data();
         fragmentSpecializationInfo.dataSize      = specMapEntrys.size() * sizeof(int32_t);

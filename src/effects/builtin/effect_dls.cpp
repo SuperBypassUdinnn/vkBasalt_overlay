@@ -22,10 +22,8 @@ namespace vkBasalt
                          std::vector<VkImage> outputImages,
                          Config*              pConfig)
     {
-        float sharpness = pConfig->getOption<float>("dlsSharpness", 0.5f);
-        float denoise   = pConfig->getOption<float>("dlsDenoise", 0.17f);
-
-        float specData[2] = {sharpness, denoise};
+        specData[0] = pConfig->getOption<float>("dlsSharpness", 0.5f);
+        specData[1] = pConfig->getOption<float>("dlsDenoise", 0.17f);
 
         vertexCode   = full_screen_triangle_vert;
         fragmentCode = dls_frag;
@@ -38,7 +36,6 @@ namespace vkBasalt
         mapEntries[1].offset     = sizeof(float);
         mapEntries[1].size       = sizeof(float);
 
-        VkSpecializationInfo fragmentSpecializationInfo;
         fragmentSpecializationInfo.mapEntryCount = 1;
         fragmentSpecializationInfo.pMapEntries   = mapEntries;
         fragmentSpecializationInfo.dataSize      = sizeof(float) * 2;

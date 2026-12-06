@@ -20,11 +20,11 @@ namespace vkBasalt
     // for each swapchain, we have the Images and the other stuff we need to execute the compute shader
     struct LogicalSwapchain
     {
-        LogicalDevice*                       pLogicalDevice;
-        VkSwapchainCreateInfoKHR             swapchainCreateInfo;
-        VkExtent2D                           imageExtent;
-        VkFormat                             format;
-        uint32_t                             imageCount;
+        LogicalDevice*                       pLogicalDevice = nullptr;
+        VkSwapchainCreateInfoKHR             swapchainCreateInfo{};
+        VkExtent2D                           imageExtent{};
+        VkFormat                             format = VK_FORMAT_UNDEFINED;
+        uint32_t                             imageCount = 0;
         std::vector<VkImage>                 images;
         std::vector<VkImageView>             imageViews;  // for overlay rendering
         std::vector<VkImage>                 fakeImages;

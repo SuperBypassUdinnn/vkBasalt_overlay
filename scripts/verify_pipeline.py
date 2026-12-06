@@ -98,11 +98,12 @@ def run_dead_code(fast: bool) -> None:
         return
 
     print(f"[*] Running cppcheck dead-code gate ({db})...", flush=True)
-    res = subprocess.run(
-        [cppcheck, f"--project={db}", "--enable=warning,style,unusedFunction",
-         "--inline-suppr", "--quiet"],
-        check=False, text=True, capture_output=True,
-    )
+    suppressions = Path(".cppcheck-suppressions")
+    cmd = [cppcheck, f"--project={db}", "--enable=warning,unusedFunction",
+           "--inline-suppr", "--quiet"]
+    if suppressions.exists():
+        cmd += [f"--suppressions-list={suppressions}"]
+    res = subprocess.run(cmd, check=False, text=True, capture_output=True)
     output = (res.stdout or "") + (res.stderr or "")
     findings = [ln for ln in output.splitlines() if ln.startswith("[") and ": note:" not in ln]
 

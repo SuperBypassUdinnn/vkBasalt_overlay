@@ -1,0 +1,24 @@
+# cppcheck suppressions for vkBasalt_overlay (see F-005 scaffolding)
+#
+# Vendored third-party code: patched only via upstream updates, not by this
+# project; findings there are upstream style, not our defects.
+*:src/imgui/*
+*:src/reshade/*
+*:src/stb_image.h
+
+# The layer is a hook-interposed library: wine and the Vulkan loader call the
+# exported functions through symbol interposition and function-pointer tables,
+# so whole-program unusedFunction analysis cannot see the callers.
+unusedFunction:*
+
+# cppcheck's platform model does not define the compiler macros the export
+# guard checks (GNUC visibility); the real compilers reject unsupported
+# platforms at compile time.
+preprocessorErrorDirective:src/basalt.cpp
+
+# Standard Vulkan pattern: per-set image-info array indexed in bounds inside
+# nested loops; cppcheck cannot prove the index range.
+objectIndex:src/descriptor_set.cpp
+
+# Vendored DDS loader header (stb-style single header, not maintained here).
+*:src/stb_image_dds.h

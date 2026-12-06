@@ -19,7 +19,7 @@ namespace vkBasalt
     {
         std::string name;
         std::string label;
-        ParamType type;
+        ParamType type = ParamType::Float;
         float defaultFloat = 0.0f;
         float minFloat = 0.0f;
         float maxFloat = 1.0f;
@@ -41,7 +41,7 @@ namespace vkBasalt
     struct BuiltInEffectDef
     {
         std::string typeName;
-        bool usesSrgbFormat;
+        bool usesSrgbFormat = false;
         std::vector<ParamDef> params;
         EffectFactory factory;
     };

@@ -13,7 +13,7 @@ namespace vkBasalt
         shaderCreateInfo.pNext    = nullptr;
         shaderCreateInfo.flags    = 0;
         shaderCreateInfo.codeSize = code.size();
-        shaderCreateInfo.pCode    = (uint32_t*) code.data();
+        shaderCreateInfo.pCode    = reinterpret_cast<const uint32_t*>(code.data());
 
         VkResult result = pLogicalDevice->vkd.CreateShaderModule(pLogicalDevice->device, &shaderCreateInfo, nullptr, shaderModule);
         ASSERT_VULKAN(result);

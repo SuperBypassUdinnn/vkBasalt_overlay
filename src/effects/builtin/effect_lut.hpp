@@ -28,6 +28,12 @@ namespace vkBasalt
         void applyEffect(uint32_t imageIndex, VkCommandBuffer commandBuffer) override;
 
     private:
+        // Specialization data must outlive the constructor: the base class
+        // keeps pFragmentSpecInfo for pipeline creation (cppcheck
+        // danglingLifetime, F-005 scaffolding).
+        std::vector<VkSpecializationMapEntry> specMapEntrys;
+        std::vector<int32_t>                  specData;
+        VkSpecializationInfo                  fragmentSpecializationInfo{};
         VkImage               lutImage = VK_NULL_HANDLE;
         VkDeviceMemory        lutMemory = VK_NULL_HANDLE;
         VkImageView           lutImageView = VK_NULL_HANDLE;

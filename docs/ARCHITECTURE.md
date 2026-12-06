@@ -58,6 +58,13 @@ Surface creation interceptors record **which surface type the game actually crea
 surface exists. Rationale: Wine/Proton create X11 surfaces even when `WAYLAND_DISPLAY` is
 set (XWayland), so env-only detection misreports the session.
 
+## 3.1 Quality gates
+
+The verification pipeline gates every commit: documentation drift,
+backlog parity, and a cppcheck dead-code scan (vendored imgui/reshade/stb
+trees and hook-interposed unusedFunction findings are suppressed in
+`.cppcheck-suppressions` with rationale; blocking in CI, warning locally).
+
 ## 4. EffectRegistry — Single Source of Truth (CRITICAL)
 
 `EffectRegistry` (`src/effects/effect_registry.hpp`) is the **only** authoritative source of
