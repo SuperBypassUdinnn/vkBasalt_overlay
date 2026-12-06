@@ -22,6 +22,25 @@ jobs:
       - name: Verify Planning & Backlog Parity
         run: python3 scripts/sync_backlog_status.py --check
 
+  dead-code:
+    name: Dead-Code Analysis
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm meson ninja cppcheck python git
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Configure (compile database)
+        run: meson setup --buildtype=release --prefix=/usr build-deadcode
+      - name: cppcheck (blocking)
+        run: |
+          cppcheck --project=build-deadcode/compile_commands.json \
+            --enable=warning,style,unusedFunction \
+            --inline-suppr --quiet --error-exitcode=2
+
   build:
     name: Build Vulkan Layer (Arch Linux)
     runs-on: ubuntu-latest
