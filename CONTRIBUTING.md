@@ -61,6 +61,15 @@ have documented in the PR.
    changes (the drift gate enforces this).
 4. CI must be green before merge.
 
+### Branch protection
+
+`master` is protected by repository rulesets: force-pushes and deletions are
+blocked, changes land via pull request (the CI checks
+`Build Vulkan Layer (Arch Linux)` and `Docs & Backlog Verification` are
+required), and `release/*` / `hotfix/*` branches plus `v*` tags cannot be
+deleted or force-updated. This is a solo repository, so approving reviews are
+not required - the PR is the audit trail.
+
 ## Code style
 
 See `CODING_STANDARDS.md` and `AGENTS.md`. Highlights: keep edits surgical,
