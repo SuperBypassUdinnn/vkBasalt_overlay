@@ -64,7 +64,8 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
   `libvkbasalt-hooks.so` to `LD_PRELOAD` (never replace Steam's injected value: the
   overlay injection activates controller feeding) and absorbs the MangoHud shim;
   `mangohud` must NOT be used standalone in launch options (its wrapper script
-  deadlocks under Steam's launch environment, F-006)
+  deadlocks under Steam's launch environment, F-006); the shim injection
+  auto-skips when mangohud is not installed
 
 ## Architectural & Behavioral Governance
 

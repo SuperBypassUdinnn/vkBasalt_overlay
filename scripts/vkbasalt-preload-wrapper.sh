@@ -49,7 +49,7 @@ fi
 # for EOF - observed via strace, issue #26 follow-up). Replicate its effect
 # directly: append the shim with the literal $LIB placeholder (expanded by the
 # dynamic linker per architecture) and set MANGOHUD=1.
-if [ "${VKBASALT_WRAPPER_MANGOHUD:-1}" = "1" ]; then
+if [ "${VKBASALT_WRAPPER_MANGOHUD:-1}" = "1" ] && [ -f /usr/lib/mangohud/libMangoHud_shim.so ]; then
     MANGOHUD_SHIM='/usr/$LIB/mangohud/libMangoHud_shim.so'
     case ":${LD_PRELOAD-}:" in
         (*:"$MANGOHUD_SHIM":*) ;;
