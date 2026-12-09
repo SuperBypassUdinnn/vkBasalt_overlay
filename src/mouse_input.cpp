@@ -1,7 +1,6 @@
 #include "mouse_input.hpp"
 #include "logger.hpp"
 #include "input_hook_control.hpp"
-#include "input_blocker.hpp"
 #include "session_detector.hpp"
 
 #include <X11/Xlib.h>

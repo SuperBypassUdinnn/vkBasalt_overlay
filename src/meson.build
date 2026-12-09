@@ -70,7 +70,6 @@ vkBasalt_src = [
     'stb_image_resize.c',
     'util.cpp',
     'vkdispatch.cpp',
-    'x11_hook.cpp',
 ]
 
 x11_dep = dependency('x11')
@@ -89,7 +88,27 @@ configure_file(output: 'config_paths.hpp',
 # which conflicts with the rest codebase with with Meson --unity=on option
 keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp')
 mouse_input_lib = static_library('mouse_input', 'mouse_input.cpp')
-input_blocker_lib = static_library('input_blocker', 'input_blocker.cpp')
+
+# F-006: X11 interpositions + input-blocking state live in their own preload
+# library with NO Vulkan exports, so it can be merged into Steam's LD_PRELOAD
+# (which also carries gameoverlayrenderer) without the swapchain-level
+# conflicts seen with the combined library. Consumed by the layer through the
+# weak C boundary in hooks_api.hpp / input_hook_control.hpp.
+xcb_dep = dependency('xcb')
+vkbasalt_hooks_lib = shared_library('vkbasalt-hooks',
+    ['x11_hook.cpp', 'input_blocker.cpp', 'logger.cpp', 'logger_instance.cpp'],
+    include_directories : [vkBasalt_include_path],
+    cpp_args : ['-DVKBASALT_LOG_FILE_SUFFIX=".hooks"', '-DVKBASALT_LOG_FILE_APPEND'],
+    dependencies : [x11_dep, xcb_dep, dl_dep],
+    # --no-as-needed: this library only DEFINES interpositions and never calls
+    # Xlib/xcb directly, so --as-needed would drop the X11/xcb dependencies.
+    # They must stay in DT_NEEDED: as RTLD_GLOBAL preload dependencies they pin
+    # libX11/libxcb into the global scope before any Vulkan loader dlopen, which
+    # the dlsym(RTLD_NEXT) resolution inside the hooks depends on (F-006).
+    link_args : ['-Wl,--no-as-needed'],
+    gnu_symbol_visibility: 'hidden',
+    install : true,
+    install_dir : lib_dir)
 
 imgui_inc = include_directories('imgui')
 overlay_inc = include_directories('overlay')
@@ -99,7 +118,7 @@ effects_params_inc = include_directories('effects/params')
 
 shared_library(meson.project_name().to_lower(),
     vkBasalt_src, overlay_src, imgui_src, shader_include,
-    link_with: [keyboard_input_x11_lib, mouse_input_lib, input_blocker_lib],
+    link_with: [keyboard_input_x11_lib, mouse_input_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],
     dependencies : [x11_dep, xi_dep, xfixes_dep, reshade_dep, dl_dep],

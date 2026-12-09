@@ -22,8 +22,15 @@ namespace vkBasalt
             }
             else
             {
+#ifdef VKBASALT_LOG_FILE_APPEND
+                // The hooks library appends: several wine processes share the
+                // log and each constructs its own hooks-side Logger (F-006).
+                m_outStream = std::unique_ptr<std::ostream, std::function<void(std::ostream*)>>(new std::ofstream(filename, std::ios::app),
+                                                                                                [](std::ostream* os) { delete os; });
+#else
                 m_outStream = std::unique_ptr<std::ostream, std::function<void(std::ostream*)>>(new std::ofstream(filename),
                                                                                                 [](std::ostream* os) { delete os; });
+#endif
             }
         }
     }
@@ -64,6 +71,12 @@ namespace vkBasalt
 
     void Logger::emitMsg(LogLevel level, const std::string& message)
     {
+        // Static-destruction order can run logging calls after this instance's
+        // stream is gone (F-006: ImGuiOverlay::~ImGuiOverlay logs while the
+        // device map unwinds) - degrade to a silent no-op instead of asserting.
+        if (!m_outStream)
+            return;
+
         std::lock_guard<std::mutex> lock(m_mutex);
 
         // Store in history only if enabled (to save memory when debug window is off)
@@ -160,6 +173,14 @@ namespace vkBasalt
         {
             filename = "stderr";
         }
+
+#ifdef VKBASALT_LOG_FILE_SUFFIX
+        // The hooks library logs to its own file so the layer's per-run
+        // truncation cannot wipe hook traces (F-006 split). Only real files
+        // get the suffix; the stderr/stdout streams stay as-is.
+        if (filename != "stderr" && filename != "stdout")
+            filename += VKBASALT_LOG_FILE_SUFFIX;
+#endif
 
         return filename;
     }
