@@ -2,7 +2,7 @@
 
 - **Parent Plan**: [`.planning/01-architecture-mvp.md`](../../../.planning/01-architecture-mvp.md)
 - **Issue**: #28
-- **Status**: Design approved (grill-me interview, 2026-12-09); implementation in progress
+- **Status**: Merged (PR #31, 2026-12-10; in-game verified 2026-12-09/10)
 - **Author**: AI Agent / Developer
 
 ## 1. Problem Statement & Scope
