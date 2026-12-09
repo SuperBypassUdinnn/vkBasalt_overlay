@@ -50,7 +50,22 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
 - Automated Pipeline Gate: `python3 scripts/verify_pipeline.py --fast` (fast iterations; drift + parity + `run_dead_code` cppcheck gates, non-blocking) or `python3 scripts/verify_pipeline.py` (full pre-PR; adds the release build, layer smoke checks, and blocking dead-code findings). cppcheck suppressions live in `.cppcheck-suppressions` (vendored trees, hook-interposed unusedFunction, two documented false positives)
 - Backlog Parity Gate: `python3 scripts/sync_backlog_status.py --check`
 - Documentation Drift Gate: `python3 scripts/doc_drift_check.py --check`
-- Input-Blocking E2E: `scripts/e2e/e2e_xwayland_blocking.sh <layer.so>` (XWayland, vkcube --use_xlib host + key logger — reflects the game's input path; verifies focus (window by PID — vkcube sets no WM_CLASS), holds the End toggle long enough for the keymap-poll detector, and traces motion coordinates post-freeze (camera-leak diagnosis); replaces the Xvfb harness, issue #6; results in F-005). `scripts/e2e/ge_shell_probe.c` dumps the XI2 GenericEvent shell vs the XGetEventData copy on the live XWayland display (round-18 wire-body diagnosis). The overlay cursor is fed from the game-connection raw motion events (round 19c)
+- Input-Blocking E2E: `scripts/e2e/e2e_xwayland_blocking.sh <hooks.so>` (F-006: preloads
+  `libvkbasalt-hooks.so`; the Vulkan layer loads through its implicit-layer manifest;
+  XWayland, vkcube --use_xlib host + key logger — reflects the game's input path;
+  verifies focus (window by PID — vkcube sets no WM_CLASS), holds the End toggle long
+  enough for the keymap-poll detector, and traces motion coordinates post-freeze
+  (camera-leak diagnosis); replaces the Xvfb harness, issue #6; results in F-005).
+  `scripts/e2e/ge_shell_probe.c` dumps the XI2 GenericEvent shell vs the XGetEventData
+  copy on the live XWayland display (round-18 wire-body diagnosis). The overlay cursor
+  is fed from the game-connection raw motion events (round 19c)
+- Preload Wrapper: `scripts/vkbasalt-preload-wrapper.sh` (installed to
+  `/usr/local/bin/vkbasalt-preload-wrapper`) - Steam launch-options shim that appends
+  `libvkbasalt-hooks.so` to `LD_PRELOAD` (never replace Steam's injected value: the
+  overlay injection activates controller feeding) and absorbs the MangoHud shim;
+  `mangohud` must NOT be used standalone in launch options (its wrapper script
+  deadlocks under Steam's launch environment, F-006); the shim injection
+  auto-skips when mangohud is not installed
 
 ## Architectural & Behavioral Governance
 

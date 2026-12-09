@@ -9,10 +9,12 @@
 # The vkcube window is activated and receives injected keys for ~12 seconds.
 # Do not type during the run.
 #
-# Usage: scripts/e2e/e2e_xwayland_blocking.sh [layer.so]
+# Usage: scripts/e2e/e2e_xwayland_blocking.sh [hooks.so]
+# Since F-006 the X11 blocking hooks live in libvkbasalt-hooks.so (preloaded);
+# the Vulkan layer loads through its implicit-layer manifest (ENABLE_VKBASALT).
 set -u
-LAYER="${1:-/usr/lib/libvkbasalt-overlay.so}"
-[ -f "$LAYER" ] || { echo "layer not found: $LAYER"; exit 1; }
+HOOKS="${1:-/usr/lib/libvkbasalt-hooks.so}"
+[ -f "$HOOKS" ] || { echo "hooks lib not found: $HOOKS"; exit 1; }
 [ -n "${DISPLAY:-}" ] || { echo "DISPLAY not set"; exit 1; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT="$ROOT/scripts/e2e/out-xwayland"
@@ -24,12 +26,12 @@ gcc -shared -fPIC -o "$OUT/keylogger.so" "$ROOT/scripts/e2e/xnextevent_logger.c"
   || { echo "keylogger build failed"; exit 1; }
 
 LOG="$OUT/run"
-mkdir -p "$LOG"; : > "$LOG/key.log"; : > "$LOG/vkbasalt.log"
+mkdir -p "$LOG"; : > "$LOG/key.log"; : > "$LOG/vkbasalt.log"; : > "$LOG/vkbasalt.log.hooks"
 export KEYLOG="$LOG/key.log"
 
 env DISPLAY="$DISPLAY" ENABLE_VKBASALT=1 VKBASALT_LOG_LEVEL=debug \
     VKBASALT_LOG_FILE="$LOG/vkbasalt.log" \
-    LD_PRELOAD="$LAYER:$OUT/keylogger.so" \
+    LD_PRELOAD="$HOOKS:$OUT/keylogger.so" \
     vkcube --wsi xlib >"$LOG/vkcube.log" 2>&1 &
 HOST=$!
 sleep 4
@@ -64,5 +66,5 @@ echo "--- results (preloaded) ---"
 echo "keys received while blocking-on : $(awk '/MARKER blocking-on/,/MARKER blocking-off/' "$LOG/key.log" | grep -c 'KEY ')"
 echo "keys received after close       : $(awk '/MARKER after-close/,0' "$LOG/key.log" | grep -c 'KEY ')"
 echo "overlay toggles (layer log)     : $(grep -c 'toggle #' "$LOG/vkbasalt.log")"
-echo "blocking state flips            : yes=$(grep -c 'blocking=yes' "$LOG/vkbasalt.log") no=$(grep -c 'blocking=no' "$LOG/vkbasalt.log")"
+echo "blocking state flips            : yes=$(grep -c 'blocking=yes' "$LOG/vkbasalt.log.hooks") no=$(grep -c 'blocking=no' "$LOG/vkbasalt.log.hooks")"
 echo "artifacts: $LOG/"

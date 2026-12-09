@@ -1,4 +1,4 @@
-#include "input_hook_control.hpp"
+#include "hooks_api.hpp"
 #include "input_blocker.hpp"
 #include "logger.hpp"
 #include <X11/Xlib.h>
@@ -41,10 +41,15 @@ static constexpr int XI_RawButtonPress  = 15;
 static constexpr int XI_RawButtonRelease = 16;
 static constexpr int XI_RawMotion       = 13;
 
-// Forward declarations - no includes needed to avoid X11 macro pollution
+// Overlay-active state, pushed from the layer via
+// vkbasalt_hooks_set_overlay_active (the layer and this hooks library are
+// separate shared objects since F-006 - no direct layer calls from here).
 namespace vkBasalt {
-    bool isOverlayActive();
-    bool shouldBlockInput();
+    static std::atomic<bool> s_overlayActive{false};
+    bool isOverlayActive()
+    {
+        return s_overlayActive.load(std::memory_order_relaxed);
+    }
 }
 
 // Pointer ke fungsi asli X11
@@ -67,21 +72,9 @@ static XGetEventData_ptr   real_XGetEventData   = nullptr;
 static XFreeEventData_ptr  real_XFreeEventData  = nullptr;
 
 // Thread-local flag to indicate if we (overlay code) are polling input
-// If true, we bypass our own hooks to allow the overlay to read input
+// If true, we bypass our own hooks to allow the overlay to read input.
+// Toggled through the C boundary API (vkbasalt_hooks_*_overlay_polling, F-006).
 static thread_local bool g_isOverlayPolling = false;
-
-namespace vkBasalt
-{
-    void beginOverlayPolling()
-    {
-        g_isOverlayPolling = true;
-    }
-
-    void endOverlayPolling()
-    {
-        g_isOverlayPolling = false;
-    }
-}
 
 // --- Fase 2.1: Key-stuck prevention ---
 // When the overlay opens, some keys may already be physically held (e.g. the user
@@ -944,6 +937,8 @@ extern "C"
     {
         if (!real_xcb_wait_for_event)
             real_xcb_wait_for_event = (xcb_wait_for_event_ptr) dlsym(RTLD_NEXT, "xcb_wait_for_event");
+        if (!real_xcb_wait_for_event)
+            { return nullptr; } // dlsym transiently NULL inside the loader's ICD dlopen window (F-006)
         HOOK_TRACE("xcb_wait_for_event");
         xcb_generic_event_t* event = real_xcb_wait_for_event(connection);
         postProcessXcbEvent(event, "xcb_wait_for_event");
@@ -954,6 +949,8 @@ extern "C"
     {
         if (!real_xcb_poll_for_event)
             real_xcb_poll_for_event = (xcb_poll_for_event_ptr) dlsym(RTLD_NEXT, "xcb_poll_for_event");
+        if (!real_xcb_poll_for_event)
+            { return nullptr; } // dlsym transiently NULL inside the loader's ICD dlopen window (F-006)
         HOOK_TRACE("xcb_poll_for_event");
         xcb_generic_event_t* event = real_xcb_poll_for_event(connection);
         postProcessXcbEvent(event, "xcb_poll_for_event");
@@ -966,6 +963,8 @@ extern "C"
         if (!real_xcb_wait_for_special_event)
             real_xcb_wait_for_special_event =
                 (xcb_wait_for_special_event_ptr) dlsym(RTLD_NEXT, "xcb_wait_for_special_event");
+        if (!real_xcb_wait_for_special_event)
+            { return nullptr; } // dlsym transiently NULL inside the loader's ICD dlopen window (F-006)
         HOOK_TRACE("xcb_wait_for_special_event");
         xcb_generic_event_t* event = real_xcb_wait_for_special_event(connection, special_event);
         postProcessXcbEvent(event, "xcb_wait_for_special_event");
@@ -978,6 +977,8 @@ extern "C"
         if (!real_xcb_poll_for_special_event)
             real_xcb_poll_for_special_event =
                 (xcb_poll_for_special_event_ptr) dlsym(RTLD_NEXT, "xcb_poll_for_special_event");
+        if (!real_xcb_poll_for_special_event)
+            { return nullptr; } // dlsym transiently NULL inside the loader's ICD dlopen window (F-006)
         HOOK_TRACE("xcb_poll_for_special_event");
         xcb_generic_event_t* event = real_xcb_poll_for_special_event(connection, special_event);
         postProcessXcbEvent(event, "xcb_poll_for_special_event");
@@ -989,6 +990,8 @@ extern "C"
     {
         if (!real_xcb_poll_for_reply)
             real_xcb_poll_for_reply = (xcb_poll_for_reply_ptr) dlsym(RTLD_NEXT, "xcb_poll_for_reply");
+        if (!real_xcb_poll_for_reply)
+            { return 0; } // dlsym transiently NULL inside the loader's ICD dlopen window (F-006)
         HOOK_TRACE("xcb_poll_for_reply");
         int result = real_xcb_poll_for_reply(connection, request, reply, error);
         if (result == 1)
@@ -1002,6 +1005,13 @@ extern "C"
         if (!real_xcb_wait_for_reply)
             real_xcb_wait_for_reply = (xcb_wait_for_reply_ptr) dlsym(RTLD_NEXT, "xcb_wait_for_reply");
         HOOK_TRACE("xcb_wait_for_reply");
+        if (!real_xcb_wait_for_reply)
+        {
+            // dlsym(RTLD_NEXT) can transiently fail when the first call lands
+            // inside the Vulkan loader's ICD dlopen window (F-006): the reply
+            // is an error return, which xcb callers handle.
+            return nullptr;
+        }
         void* reply = real_xcb_wait_for_reply(connection, request, error);
         postProcessXcbReply(reply, "xcb_wait_for_reply");
         return reply;
@@ -1084,7 +1094,84 @@ extern "C"
         return fd;
     }
 
-} // extern "C"
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // C boundary API consumed by the layer through weak symbols (F-006). Defined
+    // here because the blocking state and the polling-bypass flag live in this
+    // library; the layer stays functional without it (Launch-12 mode).
+    XHOOK_EXPORT void vkbasalt_hooks_set_overlay_active(int active)
+    {
+        vkBasalt::s_overlayActive.store(active != 0, std::memory_order_relaxed);
+    }
+
+    XHOOK_EXPORT void vkbasalt_hooks_init_input_blocker(int enabled)
+    {
+        vkBasalt::initInputBlocker(enabled != 0);
+    }
+
+    XHOOK_EXPORT void vkbasalt_hooks_set_input_blocked(int blocked)
+    {
+        vkBasalt::setInputBlocked(blocked != 0);
+    }
+
+    XHOOK_EXPORT int vkbasalt_hooks_is_input_blocked(void)
+    {
+        return vkBasalt::isInputBlocked() ? 1 : 0;
+    }
+
+    XHOOK_EXPORT void vkbasalt_hooks_begin_overlay_polling(void)
+    {
+        g_isOverlayPolling = true;
+    }
+
+    XHOOK_EXPORT void vkbasalt_hooks_end_overlay_polling(void)
+    {
+        g_isOverlayPolling = false;
+    }
+
+} // namespace vkBasalt
+
+namespace vkBasalt
+{
+    // F-006: resolve every real_* pointer eagerly at preload time. The lazy
+    // per-call dlsym(RTLD_NEXT) can transiently return NULL when the first
+    // hooked call lands inside the Vulkan loader's ICD dlopen window (observed
+    // as a NULL-call SIGSEGV from XOpenDisplay in vkEnumerateInstanceExtension
+    // Properties), so all pointers are cached before main() and the per-call
+    // retry stays only as a fallback.
+    void resolveHookedSymbols()
+    {
+#define VKB_RESOLVE(var, name) \
+    if (!var) \
+        var = reinterpret_cast<decltype(var)>(dlsym(RTLD_NEXT, name));
+        VKB_RESOLVE(real_XNextEvent, "XNextEvent")
+        VKB_RESOLVE(real_XPeekEvent, "XPeekEvent")
+        VKB_RESOLVE(real_XQueryPointer, "XQueryPointer")
+        VKB_RESOLVE(real_XQueryKeymap, "XQueryKeymap")
+        VKB_RESOLVE(real_XGrabPointer, "XGrabPointer")
+        VKB_RESOLVE(real_XGrabKeyboard, "XGrabKeyboard")
+        VKB_RESOLVE(real_XGetEventData, "XGetEventData")
+        VKB_RESOLVE(real_XFreeEventData, "XFreeEventData")
+        VKB_RESOLVE(real_xcb_wait_for_event, "xcb_wait_for_event")
+        VKB_RESOLVE(real_xcb_poll_for_event, "xcb_poll_for_event")
+        VKB_RESOLVE(real_xcb_wait_for_special_event, "xcb_wait_for_special_event")
+        VKB_RESOLVE(real_xcb_poll_for_special_event, "xcb_poll_for_special_event")
+        VKB_RESOLVE(real_xcb_poll_for_reply, "xcb_poll_for_reply")
+        VKB_RESOLVE(real_xcb_wait_for_reply, "xcb_wait_for_reply")
+        VKB_RESOLVE(real_XWarpPointer, "XWarpPointer")
+        VKB_RESOLVE(real_XIfEvent, "XIfEvent")
+        VKB_RESOLVE(real_XCheckIfEvent, "XCheckIfEvent")
+        VKB_RESOLVE(real_XWindowEvent, "XWindowEvent")
+        VKB_RESOLVE(real_XCheckWindowEvent, "XCheckWindowEvent")
+        VKB_RESOLVE(real_XMaskEvent, "XMaskEvent")
+        VKB_RESOLVE(real_XCheckMaskEvent, "XCheckMaskEvent")
+#undef VKB_RESOLVE
+    }
+} // namespace vkBasalt
+
+extern "C" __attribute__((constructor)) void vkbasalt_hooks_ctor()
+{
+    vkBasalt::resolveHookedSymbols();
+}
 
 namespace vkBasalt
 {

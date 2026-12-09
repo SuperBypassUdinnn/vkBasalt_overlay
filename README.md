@@ -113,22 +113,35 @@ sudo ninja -C build-release install
 ### Test with vkgears
 
 ```bash
-ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-overlay.so" vkgears
+ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-hooks.so" vkgears
 ```
+
+Input blocking lives in `libvkbasalt-hooks.so` (preloaded); effects and the
+overlay UI load through the Vulkan layer manifest with `ENABLE_VKBASALT=1`
+alone.
 
 ### Steam
 
-Add to launch options (blocking requires the preload):
+Do **not** set `LD_PRELOAD` directly in Steam launch options: Steam injects its
+own overlay through `LD_PRELOAD` and only activates controller feeding for apps
+that carry it — replacing the value silently kills gamepad input. Use the
+wrapper, which appends the hooks library to Steam's value (appending keeps
+every interposer's `dlsym(RTLD_NEXT)` resolution terminating in libc), and
+absorbs the MangoHud shim so the standalone `mangohud` command is not needed:
 
 ```
-ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-overlay.so" %command%
+ENABLE_VKBASALT=1 gamemoderun /usr/local/bin/vkbasalt-preload-wrapper %command%
 ```
+
+Install the wrapper once: `sudo install -m 755 scripts/vkbasalt-preload-wrapper.sh /usr/local/bin/vkbasalt-preload-wrapper`
 
 ### Lutris
 
 1. Right-click game -> Configure
 2. System options -> Environment variables
-3. Add `ENABLE_VKBASALT` = `1` and `LD_PRELOAD` = `/usr/lib/libvkbasalt-overlay.so`
+3. Add `ENABLE_VKBASALT` = `1`; for input blocking add the hooks library to
+   `LD_PRELOAD` (`/usr/lib/libvkbasalt-hooks.so`) — keep any existing
+   `LD_PRELOAD` entries when appending
 
 ### Bottles and other runners
 

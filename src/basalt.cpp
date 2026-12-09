@@ -15,7 +15,7 @@
 
 #include "util.hpp"
 #include "keyboard_input.hpp"
-#include "input_blocker.hpp"
+#include "input_hook_control.hpp"
 #include "session_detector.hpp"
 
 #include "logical_device.hpp"
@@ -58,7 +58,11 @@ namespace vkBasalt
     std::shared_ptr<Config> pConfig = nullptr;      // Current config (base + overlay)
     EffectRegistry effectRegistry;                   // Single source of truth for effect configs
 
+    // Defined HERE (not in logger_instance.cpp) so it constructs before the
+    // dispatch/state maps below and outlives them at static destruction
+    // (ImGuiOverlay's destructor logs while the maps unwind, F-006).
     Logger Logger::s_instance;
+
 
     // layer book-keeping information, to store dispatch tables by key
     std::unordered_map<void*, InstanceDispatch>                           instanceDispatchMap;

@@ -4,7 +4,7 @@
 #include "logger.hpp"
 #include "mouse_input.hpp"
 #include "keyboard_input.hpp"
-#include "input_blocker.hpp"
+#include "input_hook_control.hpp"
 #include "config_serializer.hpp"
 
 #include <set>
@@ -143,6 +143,7 @@ namespace vkBasalt
         // Restore UI preferences from persistent state
         if (pPersistentState)
             visible = pPersistentState->visible;
+        setOverlayActive(visible);
 
         initialized = true;
         Logger::info("ImGui overlay initialized");
@@ -183,7 +184,8 @@ namespace vkBasalt
         Logger::debug("toggle #" + std::to_string(++toggleCount) + " -> visible=" +
                       (visible ? "true" : "false") + " (F-005 D1 instrumentation)");
         setInputBlocked(visible);
-        
+        setOverlayActive(visible);
+
         // Control cursor visibility directly - hide game cursor when overlay opens
         if (visible)
         {

@@ -114,10 +114,14 @@ Troubleshooting").
 `beginOverlayPolling()` / `endOverlayPolling()` (thread-local flag in `x11_hook.cpp`).
 Without the bypass, an active blocking state neutralizes the overlay's own events
 (keycode 0, zeroed raw detail, frozen pointer) — the overlay goes deaf to keyboard and
-mouse. Blocking itself is implemented by these in-process interpositions and therefore
-requires the layer to be **preloaded** (`LD_PRELOAD`); loaded only via the Vulkan loader
-(`RTLD_LOCAL`) the hooks never resolve and blocking stays inert (F-005). The blocking gate
-is the `input_blocker` state alone (`isInputBlocked()`: overlay visible via
+mouse. Blocking is implemented by these interpositions, which since F-006 live in a
+separate preload library, `libvkbasalt-hooks.so` (no Vulkan exports), so they can be
+merged into Steam's `LD_PRELOAD` next to `gameoverlayrenderer.so` — Steam only
+activates controller feeding for apps carrying its overlay injection (issue #26).
+The hooks library is consumed by the layer through the weak C boundary in
+`hooks_api.hpp` (`vkbasalt_hooks_*`); without the hooks library preloaded the
+shims degrade to no-ops and blocking stays inert (the layer still renders via the
+Vulkan loader). The blocking gate is the `input_blocker` state alone (`isInputBlocked()`: overlay visible via
 `setInputBlocked` + `overlayBlockInput` config) — NOT ImGui's `WantCapture*` flags
 (hover/text-focus only, F-005 defect D3) and NOT a per-call `isOverlayActive()`
 iteration, which flickered when called from wine's threads (F-005 round 10). The library is built with
