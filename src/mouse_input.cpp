@@ -1,7 +1,21 @@
+// Purpose: X11 mouse input backend for the overlay - pointer position, button
+//          state, and scroll accumulation feeding the ImGui overlay.
+// Data & Logic Flow: getMouseState runs on the overlay frame path: the XI2
+//          raw-button queue is drained for scroll (wrapped in the
+//          begin/endOverlayPolling bypass so our own blocking hooks leave it
+//          alone), the real pointer position and button mask come from
+//          XQueryPointer, and while input blocking is active the cursor
+//          position and wheel instead come from the kernel evdev capture in
+//          evdev_cursor.cpp (the X server sprite is pinned under pointer
+//          lock, F-005 round 19g). hideGameCursor/showGameCursor toggle the
+//          XFixes cursor sprite.
+// Key Components: getMouseState, hideGameCursor, showGameCursor, the
+//          display/xiOpcode statics, and scrollAccumulator.
 #include "mouse_input.hpp"
 #include "logger.hpp"
 #include "input_hook_control.hpp"
 #include "session_detector.hpp"
+#include "evdev_cursor.hpp"
 
 #include <X11/Xlib.h>
 #include <X11/extensions/XInput2.h>
@@ -19,6 +33,9 @@ namespace vkBasalt
     MouseState getMouseState()
     {
         MouseState state;
+
+        // F-007: arm the kernel-evdev capture once (all EV_REL devices).
+        initEvdevCursor();
 
         // Initialize X11 and XInput2 once
         if (!display)
@@ -64,6 +81,11 @@ namespace vkBasalt
         // Process scroll events via XI2 raw button events.
         // Bypass our own hooks: these events feed the overlay, and an active
         // blocking state would otherwise zero them (see F-005 defect D2).
+        // While blocking the wheel comes from the kernel evdev capture instead
+        // (F-007) - counting both paths would double-count every notch - but
+        // the queue must still be drained so stale raw events do not burst on
+        // unblock.
+        bool blocked = isInputBlocked();
         beginOverlayPolling();
         while (XPending(display) > 0)
         {
@@ -73,7 +95,7 @@ namespace vkBasalt
             if (ev.xcookie.type == GenericEvent && ev.xcookie.extension == xiOpcode &&
                 XGetEventData(display, &ev.xcookie))
             {
-                if (ev.xcookie.evtype == XI_RawButtonPress)
+                if (!blocked && ev.xcookie.evtype == XI_RawButtonPress)
                 {
                     int button = ((XIRawEvent*)ev.xcookie.data)->detail;
                     if (button == 4) scrollAccumulator += 1.0f;
@@ -107,10 +129,35 @@ namespace vkBasalt
             state.rightButton = mask & Button3Mask;
         }
 
-        // F-005 round 19g: sampled ground truth - does XQueryPointer move
-        // while blocking (pointer lock semantics) and where does the game's
-        // own captured position sit? Decides the overlay cursor source.
-        if (vkBasalt::isInputBlocked())
+        // F-007: under pointer lock the X server cursor sprite is pinned, so
+        // the polled position is static while blocking (F-005 round 19g). The
+        // kernel evdev capture integrates the physical deltas instead; the
+        // buttons above still come from the live XQueryPointer mask.
+        float evdevScroll = 0.0f;
+        bool evdevActive = false;
+        if (blocked)
+        {
+            Window rootRet;
+            int winX, winY;
+            unsigned int winW = 0, winH = 0, border = 0, depth = 0;
+            if (focused != None &&
+                XGetGeometry(display, focused, &rootRet, &winX, &winY, &winW, &winH, &border, &depth))
+            {
+                evdevActive = pollEvdevVirtualCursor(true, &state.x, &state.y,
+                                                     (int) winW, (int) winH, &evdevScroll);
+            }
+        }
+        else
+        {
+            // Unblocked: keep the capture's internal cursor on the real
+            // position so the next blocking transition seeds from the sprite.
+            pollEvdevVirtualCursor(false, &state.x, &state.y, 0, 0, nullptr);
+        }
+
+        // F-005 round 19g / F-007: sampled ground truth - the polled (pinned)
+        // position and the final overlay cursor (evdev-integrated while
+        // blocking). The E2E harness asserts win= movement through these lines.
+        if (blocked)
         {
             static std::atomic<uint64_t> s_poll{0};
             uint64_t n = ++s_poll;
@@ -118,10 +165,11 @@ namespace vkBasalt
                 Logger::debug(
                     "overlaycursor poll=" + std::to_string(n) +
                     " root=(" + std::to_string(rootX) + "," + std::to_string(rootY) +
-                    ") win=(" + std::to_string(state.x) + "," + std::to_string(state.y) + ")");
+                    ") win=(" + std::to_string(state.x) + "," + std::to_string(state.y) + ")" +
+                    " evdev=" + (evdevActive ? "yes" : "no"));
         }
 
-        state.scrollDelta = scrollAccumulator;
+        state.scrollDelta = scrollAccumulator + evdevScroll;
         scrollAccumulator = 0.0f;
         return state;
     }

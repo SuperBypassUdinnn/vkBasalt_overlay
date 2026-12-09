@@ -52,6 +52,8 @@ Canonical repository governance contract for OpenCode and Antigravity AI agents.
 - Documentation Drift Gate: `python3 scripts/doc_drift_check.py --check`
 - Input-Blocking E2E: `scripts/e2e/e2e_xwayland_blocking.sh <hooks.so>` (F-006: preloads
   `libvkbasalt-hooks.so`; the Vulkan layer loads through its implicit-layer manifest;
+  F-007: adds a virtual-cursor phase - ydotool-injected deltas while the overlay is
+  open, asserted through the `overlaycursor` `win=` trace;
   XWayland, vkcube --use_xlib host + key logger — reflects the game's input path;
   verifies focus (window by PID — vkcube sets no WM_CLASS), holds the End toggle long
   enough for the keymap-poll detector, and traces motion coordinates post-freeze

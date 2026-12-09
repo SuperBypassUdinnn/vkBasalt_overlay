@@ -29,7 +29,7 @@ network surface; the "runtime" is the host application (a game) inside the Vulka
           |                                                            |
           v                                                            v
 [ Effect pipeline (src/effects/) ]                          [ Input backends (X11) ]
-  CAS/FXAA/SMAA/Deband/LUT/ReShade FX                        keyboard_input_x11, mouse_input
+  CAS/FXAA/SMAA/Deband/LUT/ReShade FX                        keyboard_input_x11, mouse_input, evdev_cursor
           |
           v
 [ Fake swapchain images -> presented frame ]
@@ -158,11 +158,27 @@ overlay state is always false, so the overlay instance publishes the state (plus
 the frozen cursor snapshot) to `$XDG_RUNTIME_DIR/vkbasalt-block` from the
 XQueryKeymap hook and every instance gates on the local OR shared state
 (`inputBlockedNow()`; 50 ms reader TTL, 3 s mtime staleness). While blocking
-in gameplay the overlay cursor stays at the pointer-locked position (known
-limitation, F-005 round 19g: the X server cursor is pinned under the game's
-relative-mouse lock and the overlay is fully keyboard-navigable); getMouseState
-traces the polled position per frame for the pending lock-semantics
-investigation. Hook traces carry the pid and the XGetEventData hook
+in gameplay the X server cursor sprite is pinned under the game's relative-mouse
+lock, so every X-side position source is static (F-005 round 19g); the overlay
+cursor therefore comes from kernel evdev capture (`src/evdev_cursor.cpp`, F-007):
+a reader thread (joined at shutdown, atexit backstop) drains `REL_X`/`REL_Y`
+deltas from every `EVIOCGBIT(EV_REL)`-capable `/dev/input/event*` (virtual
+devices included, deltas summed) on a 4 ms poll budget - decoupled from the
+overlay's frame cadence, so no deltas are lost on frame hitches - and
+integrates them 1:1 into a window-relative virtual cursor seeded at the last
+position observed before blocking, clamped to the focused window, feeding
+`REL_WHEEL` into `scrollDelta` while blocking (XI2 raw buttons stay the
+unblocked scroll path).
+Movement gain is a velocity-based adaptive acceleration (`cursorAccel` in
+`vkBasalt.conf`, read at device creation, 0 disables, default 1.0): below
+~250 units/s the cursor stays 1:1, ramping linearly to (1 + cursorAccel) at
+~1800 units/s, time-normalized so the gain is frame-rate independent.
+The capture never calls `EVIOCGRAB`, handles `SYN_DROPPED` by discarding until
+the next `SYN_REPORT`, and degrades to the pre-F-007 pinned-cursor behavior with
+one warning when no device can be opened (input-group membership required).
+The `overlaycursor` trace in `getMouseState` logs the final cursor position per
+frame while blocking; the E2E harness asserts virtual-cursor movement through it.
+Hook traces carry the pid and the XGetEventData hook
 keeps a per-instance GenericEvent evtype census (multiple wine processes
 interleave into one log; F-005 round 19e). Type-35
 GenericEvents in the Xlib path are neutralized the same way inside the XEvent shell
@@ -197,6 +213,10 @@ The XWayland E2E harness (`scripts/e2e/e2e_xwayland_blocking.sh`) runs `vkcube -
 as the host with a key-event logger on the real display, measuring the post-blocking
 stream the way the game would receive it. KWin focus stealing prevention can block
 programmatic activation, so the harness verifies focus and pauses for a manual click.
+F-007 adds a virtual-cursor phase: while the overlay is open the harness injects
+relative pointer deltas through `ydotool` (routed by `ydotoold` into a uinput device,
+which the evdev capture sees like any other `EV_REL` device) and asserts that the
+`overlaycursor` `win=` coordinates move while blocking.
 
 ## 7. Build & Packaging
 

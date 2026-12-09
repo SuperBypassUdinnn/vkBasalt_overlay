@@ -17,6 +17,7 @@
 #include "keyboard_input.hpp"
 #include "input_hook_control.hpp"
 #include "session_detector.hpp"
+#include "evdev_cursor.hpp"
 
 #include "logical_device.hpp"
 #include "logical_swapchain.hpp"
@@ -1110,6 +1111,10 @@ namespace vkBasalt
             if (!inputBlockerInited)
             {
                 initInputBlocker(settingsManager.getOverlayBlockInput());
+                // F-007: overlay cursor acceleration strength (cursorAccel in
+                // vkBasalt.conf; read at device creation - a change takes
+                // effect on the next game start).
+                setCursorAcceleration(settingsManager.getCursorAccel());
                 // Restore blocking if the overlay was restored visible from
                 // persistence (F-005: setInputBlocked tracks visibility).
                 setInputBlocked(pLogicalDevice->imguiOverlay->isVisible());

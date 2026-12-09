@@ -28,6 +28,7 @@ namespace vkBasalt
     {
         int maxEffects = 10;
         bool overlayBlockInput = false;
+        float cursorAccel = 1.0f;  // Overlay cursor acceleration strength (F-007): 0 disables
         std::string toggleKey = "Home";
         std::string reloadKey = "F10";
         std::string overlayKey = "End";

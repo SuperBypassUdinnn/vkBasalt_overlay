@@ -118,7 +118,11 @@ ENABLE_VKBASALT=1 LD_PRELOAD="/usr/lib/libvkbasalt-hooks.so" vkgears
 
 Input blocking lives in `libvkbasalt-hooks.so` (preloaded); effects and the
 overlay UI load through the Vulkan layer manifest with `ENABLE_VKBASALT=1`
-alone.
+alone. While blocking, the overlay cursor is fed from kernel evdev deltas
+(F-007) so it tracks the physical mouse even under XWayland pointer lock; this
+needs read access to `/dev/input/event*` (add your user to the `input` group
+and re-login), otherwise the overlay cursor degrades to the pointer-locked
+position and logs a warning.
 
 ### Steam
 
