@@ -1,3 +1,24 @@
+// Purpose: X11/XCB interposition library (libvkbasalt-hooks.so) - input
+//          blocking for the host game while the overlay is open. Built as a
+//          preload library with no Vulkan exports so it can sit next to
+//          Steam's gameoverlayrenderer in LD_PRELOAD (F-006 split, issue #26).
+// Data & Logic Flow: every exported hook gates on the effective blocking
+//          state (the local overlay state OR the cross-process file published
+//          by the overlay instance) and the thread-local overlay-polling
+//          bypass. Event-fetch hooks route through postProcessFetchedEvent,
+//          which neutralizes presses (keycode 255 / button 0), freezes motion
+//          to the overlay-open snapshot, and zeroes XI2 raw payloads in both
+//          the XEvent shell and the xcb wire buffer. The dlsym hook closes
+//          wine's scoped-lookup bypass for XGetEventData; open64/openat64 log
+//          /dev/input and /dev/hidraw opens for diagnosis. Hook internals
+//          resolve their real_* targets eagerly in the constructor
+//          (resolveHookedSymbols) with NULL guards on the xcb paths.
+// Key Components: the Xlib hook family (XNextEvent, XPeekEvent, the
+//          XIfEvent/XCheck*/XMaskEvent/XWindowEvent fetch family, XQueryKeymap,
+//          XQueryPointer, XWarpPointer, XGetEventData/XFreeEventData, grab
+//          hooks), the xcb_* hook family, dlsym, open64/openat64,
+//          postProcessFetchedEvent/neutralizeEvent, resolveHookedSymbols, and
+//          the vkbasalt_hooks_* C boundary exports.
 #include "hooks_api.hpp"
 #include "input_blocker.hpp"
 #include "logger.hpp"
@@ -91,15 +112,6 @@ static bool g_overlayWasActive = false;      // Previous frame's overlay-active 
 // g_isOverlayPolling bypass.
 static int  g_frozenRootX = 0, g_frozenRootY = 0; // Last known position before overlay opened
 static int  g_frozenWinX  = 0, g_frozenWinY  = 0;
-
-// F-005 round 19f: the overlay's virtual cursor, fed from the PRE-freeze
-// coordinates of the core motion events. Under XWayland pointer-lock the
-// server cursor is pinned (XQueryPointer is static) but the synthetic motion
-// events carry moving coordinates. Written by the event-pump thread, read by
-// the overlay render thread.
-static std::atomic<double> g_overlayCursorX{0.0};
-static std::atomic<double> g_overlayCursorY{0.0};
-static std::atomic<bool> g_overlayCursorValid{false};
 
 
 // F-005 round 19: the effective blocking gate - the local overlay state OR
@@ -266,14 +278,6 @@ extern "C"
         case KeyPress:
         case ButtonPress:
         case MotionNotify:
-            // F-005 round 19f: capture the PRE-freeze position for the
-            // overlay's virtual cursor. Under XWayland pointer-lock the
-            // server cursor is pinned (XQueryPointer is static) but these
-            // synthetic core motion events carry moving coordinates - they
-            // are the only live position source while blocking.
-            g_overlayCursorX.store(event_return->xmotion.x_root, std::memory_order_relaxed);
-            g_overlayCursorY.store(event_return->xmotion.y_root, std::memory_order_relaxed);
-            g_overlayCursorValid.store(true, std::memory_order_relaxed);
             neutralizeEvent(event_return);
             {
                 // F-005 diagnostics: verify the coordinate freeze actually applies
@@ -1171,18 +1175,4 @@ namespace vkBasalt
 extern "C" __attribute__((constructor)) void vkbasalt_hooks_ctor()
 {
     vkBasalt::resolveHookedSymbols();
-}
-
-namespace vkBasalt
-{
-    // F-005 round 19f: the overlay reads the virtual cursor position captured
-    // from the pre-freeze core motion coordinates (see x11_hook.cpp).
-    bool overlayVirtualCursor(int* x, int* y)
-    {
-        if (!g_overlayCursorValid.load(std::memory_order_relaxed))
-            return false;
-        if (x) *x = (int) g_overlayCursorX.load(std::memory_order_relaxed);
-        if (y) *y = (int) g_overlayCursorY.load(std::memory_order_relaxed);
-        return true;
-    }
 }

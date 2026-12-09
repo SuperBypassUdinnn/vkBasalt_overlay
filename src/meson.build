@@ -88,6 +88,9 @@ configure_file(output: 'config_paths.hpp',
 # which conflicts with the rest codebase with with Meson --unity=on option
 keyboard_input_x11_lib = static_library('keyboard_input_x11', 'keyboard_input_x11.cpp')
 mouse_input_lib = static_library('mouse_input', 'mouse_input.cpp')
+# F-007: kernel-evdev pointer capture for the overlay's virtual cursor while
+# blocking (separate static library - same X11-header isolation pattern).
+evdev_cursor_lib = static_library('evdev_cursor', 'evdev_cursor.cpp')
 
 # F-006: X11 interpositions + input-blocking state live in their own preload
 # library with NO Vulkan exports, so it can be merged into Steam's LD_PRELOAD
@@ -118,7 +121,7 @@ effects_params_inc = include_directories('effects/params')
 
 shared_library(meson.project_name().to_lower(),
     vkBasalt_src, overlay_src, imgui_src, shader_include,
-    link_with: [keyboard_input_x11_lib, mouse_input_lib],
+    link_with: [keyboard_input_x11_lib, mouse_input_lib, evdev_cursor_lib],
     include_directories : [vkBasalt_include_path, imgui_inc, overlay_inc, effects_inc, effects_builtin_inc, effects_params_inc],
     cpp_args : ['-DIMGUI_IMPL_VULKAN_NO_PROTOTYPES'],
     dependencies : [x11_dep, xi_dep, xfixes_dep, reshade_dep, dl_dep],

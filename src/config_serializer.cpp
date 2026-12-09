@@ -257,6 +257,8 @@ namespace vkBasalt
                 settings.maxEffects = std::stoi(value);
             else if (key == "overlayBlockInput")
                 settings.overlayBlockInput = (value == "true" || value == "1");
+            else if (key == "cursorAccel")
+                settings.cursorAccel = std::stof(value);
             else if (key == "toggleKey")
                 settings.toggleKey = value;
             else if (key == "reloadKey")
@@ -302,6 +304,8 @@ namespace vkBasalt
 
         file << "# Overlay settings\n";
         file << "overlayBlockInput = " << (settings.overlayBlockInput ? "true" : "false") << "\n";
+        file << "# Overlay cursor acceleration strength (F-007): 0 = 1:1, 1.0 = up to 2x at high speed\n";
+        file << "cursorAccel = " << settings.cursorAccel << "\n";
         file << "maxEffects = " << settings.maxEffects << "\n";
         file << "autoApply = " << (settings.autoApply ? "true" : "false") << "\n";
         file << "autoApplyDelay = " << settings.autoApplyDelay << "\n";

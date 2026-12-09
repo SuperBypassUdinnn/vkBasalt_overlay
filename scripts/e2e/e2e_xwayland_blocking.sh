@@ -55,6 +55,18 @@ for _ in 1 2 3; do
   DISPLAY="$DISPLAY" xdotool keydown w; sleep 0.2; DISPLAY="$DISPLAY" xdotool keyup w; sleep 0.3
   DISPLAY="$DISPLAY" xdotool key Down; sleep 0.2
 done
+# F-007: virtual cursor - inject relative pointer deltas via ydotool (ydotoold
+# routes them into a uinput device, which the evdev capture reads like any
+# other EV_REL device) and let the overlaycursor trace record the movement.
+mark cursor-on
+if command -v ydotool >/dev/null; then
+  for _ in 1 2 3 4; do
+    ydotool mousemove -x 40 -y 25; sleep 0.4
+  done
+else
+  echo "[WARN] ydotool not found - virtual cursor phase skipped (NOT PERFORMED: ydotool)"
+fi
+mark cursor-off
 mark blocking-off
 DISPLAY="$DISPLAY" xdotool keydown End; sleep 0.4; DISPLAY="$DISPLAY" xdotool keyup End; sleep 0.9
 mark after-close
@@ -67,4 +79,10 @@ echo "keys received while blocking-on : $(awk '/MARKER blocking-on/,/MARKER bloc
 echo "keys received after close       : $(awk '/MARKER after-close/,0' "$LOG/key.log" | grep -c 'KEY ')"
 echo "overlay toggles (layer log)     : $(grep -c 'toggle #' "$LOG/vkbasalt.log")"
 echo "blocking state flips            : yes=$(grep -c 'blocking=yes' "$LOG/vkbasalt.log.hooks") no=$(grep -c 'blocking=no' "$LOG/vkbasalt.log.hooks")"
+DISTINCT_WIN=$(grep -o 'win=([0-9-]*,[0-9-]*)' "$LOG/vkbasalt.log" | sort -u | wc -l)
+if [ "$DISTINCT_WIN" -gt 1 ]; then
+  echo "virtual cursor moves (F-007)    : PASS ($DISTINCT_WIN distinct win= positions while blocking)"
+else
+  echo "virtual cursor moves (F-007)    : FAIL/NOT PERFORMED ($DISTINCT_WIN distinct position(s); check focus/ydotool/dev-input permissions)"
+fi
 echo "artifacts: $LOG/"
